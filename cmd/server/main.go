@@ -25,6 +25,7 @@ func main() {
 	adminPass := flag.String("admin-pass", os.Getenv("IPMANG_ADMIN_PASSWORD"), "mật khẩu admin (đặt để BẬT đăng nhập)")
 	window := flag.Duration("online-window", 2*time.Minute, "coi máy là online nếu thấy trong khoảng này")
 	sessionTTL := flag.Duration("session-ttl", 12*time.Hour, "thời gian sống của phiên đăng nhập")
+	downloadDir := flag.String("download-dir", envOr("IPMANG_DOWNLOAD_DIR", "bin/release"), "thư mục binary agent để phát qua /download/ (rỗng = tắt)")
 	flag.Parse()
 
 	store, err := server.NewStore(*dbPath)
@@ -32,6 +33,7 @@ func main() {
 		log.Fatalf("mở file dữ liệu: %v", err)
 	}
 	srv := server.New(store, *token, *adminUser, *adminPass, *window, *sessionTTL)
+	srv.SetDownloadDir(*downloadDir)
 	httpSrv := &http.Server{
 		Addr:              *addr,
 		Handler:           srv.Handler(),

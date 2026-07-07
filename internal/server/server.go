@@ -3,6 +3,7 @@ package server
 import (
 	"embed"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -22,7 +23,12 @@ type Server struct {
 	adminUser    string        // tài khoản admin
 	adminPass    string        // mật khẩu admin (rỗng = tắt đăng nhập)
 	sessions     *sessionStore // phiên đăng nhập
+	downloadDir  string        // thư mục chứa binary agent để phát qua /download/ (rỗng = tắt)
 }
+
+// SetDownloadDir bật phát binary agent qua HTTP tại /download/ (dùng cho máy
+// bị chặn HTTPS/GitHub: cài bằng http://<server>:8080/download/lan-install.sh).
+func (s *Server) SetDownloadDir(dir string) { s.downloadDir = dir }
 
 // New tạo Server mới. adminPass rỗng nghĩa là không bật đăng nhập.
 func New(store *Store, agentToken, adminUser, adminPass string, onlineWindow, sessionTTL time.Duration) *Server {
@@ -53,6 +59,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/machines", s.requireAuth(http.HandlerFunc(s.handleList)))
 	mux.Handle("DELETE /api/v1/machines/{id}", s.requireAuth(http.HandlerFunc(s.handleDelete)))
 
+	// Phát binary agent qua HTTP (không cần đăng nhập) — dùng cho máy chặn HTTPS/GitHub.
+	if s.downloadDir != "" {
+		mux.HandleFunc("GET /download/lan-install.sh", s.handleLanInstall)
+		mux.Handle("GET /download/", http.StripPrefix("/download/", http.FileServer(http.Dir(s.downloadDir))))
+	}
+
 	sub, err := fs.Sub(webFS, "web")
 	if err != nil {
 		log.Fatalf("embed web: %v", err)
@@ -60,6 +72,36 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /", s.requireAuth(http.FileServer(http.FS(sub))))
 	return logMiddleware(mux)
 }
+
+// handleLanInstall trả về script cài đặt tự cấu hình theo địa chỉ server mà máy
+// khách vừa dùng để truy cập (r.Host), tải binary từ chính server này qua HTTP.
+func (s *Server) handleLanInstall(w http.ResponseWriter, r *http.Request) {
+	base := "http://" + r.Host
+	w.Header().Set("Content-Type", "text/x-shellscript; charset=utf-8")
+	fmt.Fprintf(w, lanInstallScript, base)
+}
+
+// lanInstallScript: %[1]s là base URL (vd http://192.168.0.190:8080).
+const lanInstallScript = `#!/usr/bin/env sh
+# Cài/cập nhật agent từ SERVER NỘI BỘ qua HTTP (không cần internet/GitHub/TLS).
+# Dùng:  curl -fsSL %[1]s/download/lan-install.sh | sudo sh
+set -e
+BASE="%[1]s/download"
+OS=$(uname -s | tr '[:upper:]' '[:lower:]')
+ARCH=$(uname -m)
+case "$ARCH" in x86_64|amd64) ARCH=amd64 ;; aarch64|arm64) ARCH=arm64 ;; *) echo "Arch không hỗ trợ: $ARCH"; exit 1 ;; esac
+case "$OS" in darwin) OSN=darwin ;; linux) OSN=linux ;; *) echo "OS không hỗ trợ: $OS"; exit 1 ;; esac
+ASSET="agent-$OSN-$ARCH"
+DEST=/usr/local/bin/ip-mang-agent
+TMP=$(mktemp)
+echo "→ Tải $ASSET từ $BASE"
+curl -fSL "$BASE/$ASSET" -o "$TMP"
+chmod 0755 "$TMP"
+if [ -x "$DEST" ]; then "$DEST" stop 2>/dev/null || true; "$DEST" uninstall 2>/dev/null || true; fi
+mv "$TMP" "$DEST"
+"$DEST" install
+echo "✓ Xong. Agent chạy ngầm, tự dò tìm server trong LAN."
+`
 
 // handleReport nhận heartbeat từ agent.
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
