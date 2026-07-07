@@ -52,6 +52,8 @@ curl -fsSL https://raw.githubusercontent.com/duclqDev99/network-monitor/main/pac
 
 ```powershell
 # Windows — PowerShell "Run as Administrator"
+# Dòng đầu bật TLS 1.2 (Windows PowerShell 5.1 mặc định TLS 1.0, GitHub từ chối)
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 irm https://raw.githubusercontent.com/duclqDev99/network-monitor/main/packaging/net-install.ps1 | iex
 ```
 

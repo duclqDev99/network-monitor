@@ -2,7 +2,9 @@
 # PHẢI chạy PowerShell "Run as Administrator". Chạy lại để CẬP NHẬT lên bản mới.
 #
 # Cách nhanh nhất (agent tự dò tìm server trong LAN, không cần nhập gì):
+#   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 #   irm https://raw.githubusercontent.com/duclqDev99/network-monitor/main/packaging/net-install.ps1 | iex
+# (Dòng TLS 1.2 là bắt buộc trên Windows PowerShell 5.1 — mặc định TLS 1.0 bị GitHub từ chối.)
 #
 # Muốn đặt sẵn server/token/tên: tải file về rồi chạy với tham số:
 #   .\net-install.ps1 -Server http://192.168.0.190:8080 -Token abc -Name "Nguyen Van A"
