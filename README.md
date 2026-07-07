@@ -71,6 +71,25 @@ binary và khởi động lại dịch vụ. Bản mới được tạo bằng c
 > Nếu server đổi IP, agent tự dò lại và cập nhật — không phải cài lại máy nào.
 > (Broadcast chỉ chạy trong cùng lớp mạng LAN; server phải luôn bật, không ngủ.)
 
+## Cài SERVER trên máy khác bằng 1 lệnh
+
+Dựng server (dashboard) trên máy Linux/macOS bất kỳ, chạy ngầm tự khởi động:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/duclqDev99/network-monitor/main/packaging/server-install.sh \
+  | sudo sh -s -- -pass 'MAT-KHAU-ADMIN'
+```
+Windows (PowerShell Administrator): tải `packaging/server-install.ps1` rồi chạy `.\server-install.ps1 -Pass 'MAT-KHAU-ADMIN'`.
+
+Tuỳ chọn: `-port 8080`, `-token 'CHUOI'` (bật agent-token), `-src <URL|thư-mục>` (tải binary từ server nội bộ/USB khi máy chặn GitHub). Chạy lại lệnh để **cập nhật**.
+
+Sau khi cài, server tự tải kèm binary agent vào `/download`, nên cài agent các máy khác (cùng LAN) chỉ cần:
+```bash
+curl -fsSL http://<ip-server>:8080/download/lan-install.sh | sudo sh
+```
+
+> Server cài kiểu này chạy như **dịch vụ** (`ip-mang-server`), tự bật lại sau khi khởi động máy. Gỡ: `sudo ip-mang-server uninstall`. Điều khiển: `ip-mang-server start|stop|status`.
+
 ## Cài đặt trên máy nhân viên (bản đóng gói offline)
 
 Ngoài cách trên, vẫn có bản cài đóng gói **nhúng sẵn địa chỉ server**; nhân viên

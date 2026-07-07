@@ -1,82 +1,126 @@
 // Command server là backend on-premise: nhận report từ agent và phục vụ dashboard admin.
+//
+// Cách dùng:
+//
+//	server                         chạy trực tiếp (dev), dùng cờ/biến môi trường
+//	server install -admin-pass ... cài chạy ngầm tự khởi động (cần quản trị/sudo)
+//	server uninstall               gỡ dịch vụ
+//	server start|stop|status       điều khiển dịch vụ
+//	server run -config FILE         thân dịch vụ (trình quản lý dịch vụ gọi)
 package main
 
 import (
-	"context"
 	"flag"
 	"log"
-	"net"
-	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
+	"path/filepath"
 	"syscall"
 	"time"
-
-	"check-ip-mang/internal/discovery"
-	"check-ip-mang/internal/server"
 )
 
+var serverVerbs = map[string]bool{
+	"install": true, "uninstall": true, "start": true, "stop": true,
+	"restart": true, "status": true, "run": true,
+}
+
 func main() {
-	addr := flag.String("addr", envOr("IPMANG_ADDR", ":8080"), "địa chỉ lắng nghe, vd :8080")
-	dbPath := flag.String("db", envOr("IPMANG_DB", "data.json"), "đường dẫn file dữ liệu")
-	token := flag.String("agent-token", os.Getenv("IPMANG_AGENT_TOKEN"), "token bí mật agent phải gửi (tuỳ chọn)")
-	adminUser := flag.String("admin-user", envOr("IPMANG_ADMIN_USER", "admin"), "tài khoản đăng nhập admin")
-	adminPass := flag.String("admin-pass", os.Getenv("IPMANG_ADMIN_PASSWORD"), "mật khẩu admin (đặt để BẬT đăng nhập)")
-	window := flag.Duration("online-window", 2*time.Minute, "coi máy là online nếu thấy trong khoảng này")
-	sessionTTL := flag.Duration("session-ttl", 12*time.Hour, "thời gian sống của phiên đăng nhập")
-	downloadDir := flag.String("download-dir", envOr("IPMANG_DOWNLOAD_DIR", "bin/release"), "thư mục binary agent để phát qua /download/ (rỗng = tắt)")
-	flag.Parse()
+	log.SetFlags(log.LstdFlags)
 
-	store, err := server.NewStore(*dbPath)
+	// Tách lệnh con (nếu có) khỏi danh sách cờ.
+	verb := ""
+	rest := os.Args[1:]
+	if len(rest) > 0 && serverVerbs[rest[0]] {
+		verb = rest[0]
+		rest = rest[1:]
+	}
+
+	fs := flag.NewFlagSet("server", flag.ExitOnError)
+	var (
+		addr        = fs.String("addr", envOr("IPMANG_ADDR", ":8080"), "địa chỉ lắng nghe, vd :8080")
+		dbPath      = fs.String("db", envOr("IPMANG_DB", "data.json"), "đường dẫn file dữ liệu")
+		token       = fs.String("agent-token", os.Getenv("IPMANG_AGENT_TOKEN"), "token bí mật agent phải gửi (tuỳ chọn)")
+		adminUser   = fs.String("admin-user", envOr("IPMANG_ADMIN_USER", "admin"), "tài khoản đăng nhập admin")
+		adminPass   = fs.String("admin-pass", os.Getenv("IPMANG_ADMIN_PASSWORD"), "mật khẩu admin (đặt để BẬT đăng nhập)")
+		window      = fs.Duration("online-window", 2*time.Minute, "coi máy là online nếu thấy trong khoảng này")
+		sessionTTL  = fs.Duration("session-ttl", 12*time.Hour, "thời gian sống của phiên đăng nhập")
+		downloadDir = fs.String("download-dir", envOr("IPMANG_DOWNLOAD_DIR", "bin/release"), "thư mục binary agent để phát qua /download/ (rỗng = tắt)")
+		configFlag  = fs.String("config", defaultServerConfigPath(), "đường dẫn file config (dùng cho dịch vụ)")
+	)
+	_ = fs.Parse(rest)
+
+	// Thân dịch vụ: nạp cấu hình từ FILE (bỏ qua cờ) rồi để kardianos quản lý.
+	if verb == "run" {
+		cfg, err := loadServerConfig(*configFlag)
+		if err != nil {
+			log.Fatalf("đọc config %s: %v", *configFlag, err)
+		}
+		svc, err := newServerService(cfg, *configFlag)
+		if err != nil {
+			log.Fatalf("khởi tạo dịch vụ: %v", err)
+		}
+		if err := svc.Run(); err != nil {
+			log.Fatalf("chạy dịch vụ: %v", err)
+		}
+		return
+	}
+
+	// Cấu hình từ cờ / biến môi trường.
+	cfg := &ServerConfig{
+		Addr:         *addr,
+		DBPath:       *dbPath,
+		AdminUser:    *adminUser,
+		AdminPass:    *adminPass,
+		AgentToken:   *token,
+		DownloadDir:  *downloadDir,
+		OnlineWindow: window.String(),
+		SessionTTL:   sessionTTL.String(),
+	}
+
+	switch {
+	case verb == "install":
+		// Đường dẫn tuyệt đối để dịch vụ (cwd=/) tìm đúng file khi chạy nền.
+		cfg.DBPath = absPath(cfg.DBPath)
+		if cfg.DownloadDir != "" {
+			cfg.DownloadDir = absPath(cfg.DownloadDir)
+		}
+		if err := saveServerConfig(*configFlag, cfg); err != nil {
+			log.Fatalf("lưu config %s: %v", *configFlag, err)
+		}
+		svc, err := newServerService(cfg, *configFlag)
+		if err != nil {
+			log.Fatalf("khởi tạo dịch vụ: %v", err)
+		}
+		if err := controlServerService(svc, "install"); err != nil {
+			log.Fatal(err)
+		}
+		return
+
+	case verb != "": // uninstall / start / stop / restart / status
+		fileCfg, err := loadServerConfig(*configFlag)
+		if err != nil {
+			fileCfg = cfg // chưa có file config vẫn tạo được đối tượng dịch vụ để điều khiển
+		}
+		svc, err := newServerService(fileCfg, *configFlag)
+		if err != nil {
+			log.Fatalf("khởi tạo dịch vụ: %v", err)
+		}
+		if err := controlServerService(svc, verb); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+
+	// Mặc định: chạy foreground (dev / thủ công).
+	stop, err := startServer(cfg)
 	if err != nil {
-		log.Fatalf("mở file dữ liệu: %v", err)
+		log.Fatalf("%v", err)
 	}
-	srv := server.New(store, *token, *adminUser, *adminPass, *window, *sessionTTL)
-	srv.SetDownloadDir(*downloadDir)
-	httpSrv := &http.Server{
-		Addr:              *addr,
-		Handler:           srv.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-	}
-
-	// Dịch vụ dò tìm: trả lời agent broadcast để chúng tự tìm được IP server,
-	// không cần nhúng cứng IP và tự bắt lại khi server đổi IP.
-	dctx, dcancel := context.WithCancel(context.Background())
-	defer dcancel()
-	if port, perr := httpPort(*addr); perr == nil {
-		go func() {
-			if err := discovery.Serve(dctx, port, *token); err != nil {
-				log.Printf("dịch vụ dò tìm dừng: %v", err)
-			}
-		}()
-		log.Printf("dò tìm LAN đang BẬT (UDP :%d) — agent có thể tự tìm server", discovery.Port)
-	} else {
-		log.Printf("tắt dò tìm (không đọc được cổng HTTP từ %q): %v", *addr, perr)
-	}
-
-	go func() {
-		log.Printf("server đang chạy tại %s  →  dashboard: http://localhost%s", *addr, *addr)
-		if *token != "" {
-			log.Printf("agent-token đang BẬT (agent phải gửi header X-Agent-Token)")
-		}
-		if *adminPass != "" {
-			log.Printf("đăng nhập admin đang BẬT (user: %s)", *adminUser)
-		} else {
-			log.Printf("CẢNH BÁO: đăng nhập admin đang TẮT — đặt -admin-pass hoặc IPMANG_ADMIN_PASSWORD để bật")
-		}
-		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("listen: %v", err)
-		}
-	}()
-
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
-	<-stop
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	<-sig
 	log.Println("đang tắt server…")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = httpSrv.Shutdown(ctx)
+	stop()
 }
 
 func envOr(k, def string) string {
@@ -86,11 +130,13 @@ func envOr(k, def string) string {
 	return def
 }
 
-// httpPort tách số cổng từ địa chỉ lắng nghe (vd ":8080" -> 8080).
-func httpPort(addr string) (int, error) {
-	_, portStr, err := net.SplitHostPort(addr)
-	if err != nil {
-		return 0, err
+// absPath chuyển đường dẫn tương đối thành tuyệt đối (theo thư mục hiện tại).
+func absPath(p string) string {
+	if p == "" {
+		return p
 	}
-	return strconv.Atoi(portStr)
+	if a, err := filepath.Abs(p); err == nil {
+		return a
+	}
+	return p
 }
