@@ -24,7 +24,7 @@ func startServer(cfg *ServerConfig) (stop func(), err error) {
 	if err != nil {
 		return nil, fmt.Errorf("mở file dữ liệu (%s): %w", cfg.DBPath, err)
 	}
-	srv := server.New(store, cfg.AgentToken, cfg.AdminUser, cfg.AdminPass, cfg.onlineWindow(), cfg.sessionTTL())
+	srv := server.New(store, cfg.AgentToken, cfg.AdminUser, cfg.AdminPass, cfg.onlineWindow(), cfg.sessionTTL(), cfg.BwThreshold)
 	srv.SetDownloadDir(cfg.DownloadDir)
 	httpSrv := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 

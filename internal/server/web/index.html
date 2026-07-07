@@ -60,6 +60,18 @@
   #logout-form { margin: 0; }
   .logout { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 12.5px; }
   .logout:hover { color: var(--text); border-color: var(--muted); }
+  /* Cảnh báo băng thông / nghẽn mạng */
+  .alert { display: flex; align-items: center; gap: 10px; margin: 16px 24px 0; padding: 12px 16px; border-radius: 10px; font-size: 13.5px; }
+  .alert.warn { background: color-mix(in srgb, #f59e0b 14%, transparent); border: 1px solid color-mix(in srgb, #f59e0b 48%, transparent); }
+  .alert.crit { background: color-mix(in srgb, var(--danger) 14%, transparent); border: 1px solid color-mix(in srgb, var(--danger) 52%, transparent); }
+  .alert b { font-weight: 650; }
+  /* Máy vượt ngưỡng: tô nền đỏ nhạt cả hàng */
+  tr.hog td { background: color-mix(in srgb, var(--danger) 9%, transparent); }
+  tbody tr.hog:hover td { background: color-mix(in srgb, var(--danger) 14%, transparent); }
+  .bw { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .bw .up { color: var(--muted); }
+  .hogpill { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); font-size: 10.5px; font-weight: 700; vertical-align: middle; }
+  .warnms { color: #d97706; font-weight: 600; }
 </style>
 </head>
 <body>
@@ -69,6 +81,7 @@
       <span><span class="dot on"></span>Online: <b id="c-online">0</b></span>
       <span><span class="dot off"></span>Offline: <b id="c-offline">0</b></span>
       <span>Tổng: <b id="c-total">0</b></span>
+      <span>Băng thông: <b id="c-bw">↓0 / ↑0</b> Mbps</span>
     </div>
     <div class="spacer"></div>
     <input id="q" type="search" placeholder="Tìm tên, IP, hostname…" />
@@ -78,6 +91,8 @@
     </form>
   </header>
 
+  <div id="alert" class="alert" hidden></div>
+
   <div class="wrap">
     <table>
       <thead>
@@ -86,6 +101,9 @@
           <th data-k="name">Tên nhân viên</th>
           <th data-k="hostname">Máy</th>
           <th data-k="os">HĐH</th>
+          <th data-k="rx">Tải xuống</th>
+          <th data-k="tx">Tải lên</th>
+          <th data-k="wanms">Độ trễ WAN</th>
           <th data-k="lan">IP nội bộ (LAN)</th>
           <th data-k="wan">IP công cộng (WAN)</th>
           <th data-k="mac">MAC</th>
@@ -97,11 +115,18 @@
     </table>
     <div id="empty" class="empty" hidden>Chưa có máy nào gửi dữ liệu. Hãy cài agent lên máy nhân viên.</div>
   </div>
-  <div class="foot">Dữ liệu làm mới mỗi 5 giây · một máy được coi là <b>online</b> nếu gửi tin trong 2 phút gần nhất.</div>
+  <div class="foot">Dữ liệu làm mới mỗi 5 giây · máy <b>online</b> nếu gửi tin trong 2 phút gần nhất · máy dùng ≥ ngưỡng băng thông được đánh dấu <b>NGỐN MẠNG</b> · băng thông là mức đo trên card mạng máy đó (gồm cả traffic LAN nội bộ).</div>
 
 <script>
 let data = [];
 let sortKey = "online", sortDir = -1;
+let bwThreshold = 50;      // ngưỡng "ngốn mạng" (Mbps), server gửi qua /api/v1/session
+const CONGEST_MS = 150;    // độ trễ WAN từ mức này coi là có dấu hiệu nghẽn
+
+// usage: tổng băng thông (tải xuống + tải lên) của một máy, tính bằng Mbps.
+function usage(m) { return (m.rx_mbps || 0) + (m.tx_mbps || 0); }
+// mbps: định dạng gọn, ẩn số 0 thành dấu gạch cho dễ đọc.
+function mbps(v) { v = v || 0; return v < 0.05 ? "0" : v.toFixed(v < 10 ? 1 : 0); }
 
 function rel(ts) {
   const d = (Date.now() - new Date(ts).getTime()) / 1000;
@@ -118,6 +143,9 @@ function sortVal(m, k) {
     case "name": return (m.name || "").toLowerCase();
     case "hostname": return (m.hostname || "").toLowerCase();
     case "os": return (m.os || "") + (m.arch || "");
+    case "rx": return m.rx_mbps || 0;
+    case "tx": return m.tx_mbps || 0;
+    case "wanms": return m.wan_latency_ms || 0;
     case "lan": return (m.lan_ips || [])[0] || "";
     case "wan": return m.wan_ip || "";
     case "mac": return m.mac || "";
@@ -138,24 +166,39 @@ function render() {
     if (va < vb) return -sortDir; if (va > vb) return sortDir; return 0;
   });
 
-  const online = data.filter(m => m.online).length;
+  const onlineList = data.filter(m => m.online);
+  const online = onlineList.length;
   document.getElementById("c-online").textContent = online;
   document.getElementById("c-offline").textContent = data.length - online;
   document.getElementById("c-total").textContent = data.length;
 
+  const totalRx = onlineList.reduce((s, m) => s + (m.rx_mbps || 0), 0);
+  const totalTx = onlineList.reduce((s, m) => s + (m.tx_mbps || 0), 0);
+  document.getElementById("c-bw").textContent = "↓" + mbps(totalRx) + " / ↑" + mbps(totalTx);
+  updateAlert(onlineList);
+
   const tb = document.getElementById("rows");
-  tb.innerHTML = rows.map(m => `
-    <tr>
+  tb.innerHTML = rows.map(m => {
+    const hog = m.online && usage(m) >= bwThreshold;
+    const slow = (m.wan_latency_ms || 0) >= CONGEST_MS;
+    const unit = m.online ? ' <span class="up">Mbps</span>' : '';
+    const msTxt = (m.online && m.wan_latency_ms) ? Math.round(m.wan_latency_ms) + " ms" : '<span class="muted">—</span>';
+    return `
+    <tr class="${hog ? 'hog' : ''}">
       <td><span class="dot ${m.online ? 'on' : 'off'}"></span>${m.online ? 'Online' : 'Offline'}</td>
-      <td class="name">${esc(m.name) || '<span class="muted">(chưa đặt tên)</span>'}</td>
+      <td class="name">${esc(m.name) || '<span class="muted">(chưa đặt tên)</span>'}${hog ? '<span class="hogpill">NGỐN MẠNG</span>' : ''}</td>
       <td>${esc(m.hostname)}</td>
       <td class="muted">${esc(m.os)}/${esc(m.arch)}</td>
+      <td class="bw" title="đỉnh ↓${mbps(m.rx_peak_mbps)} Mbps">${m.online ? mbps(m.rx_mbps) + unit : '<span class="muted">—</span>'}</td>
+      <td class="bw" title="đỉnh ↑${mbps(m.tx_peak_mbps)} Mbps">${m.online ? mbps(m.tx_mbps) + unit : '<span class="muted">—</span>'}</td>
+      <td class="bw ${slow ? 'warnms' : 'muted'}">${msTxt}</td>
       <td class="mono">${(m.lan_ips||[]).map(ip => `<span class="pill">${esc(ip)}</span>`).join('') || '<span class="muted">—</span>'}</td>
       <td class="mono">${esc(m.wan_ip) || '<span class="muted">—</span>'}</td>
       <td class="mono muted">${esc(m.mac) || '—'}</td>
       <td class="muted" title="${esc(m.last_seen)}">${rel(m.last_seen)}</td>
       <td><button class="del" data-id="${esc(m.machine_id)}" title="Xoá máy này">Xoá</button></td>
-    </tr>`).join("");
+    </tr>`;
+  }).join("");
 
   document.getElementById("empty").hidden = data.length !== 0;
   document.querySelectorAll("th[data-k]").forEach(th => {
@@ -163,6 +206,34 @@ function render() {
     th.classList.toggle("sorted", on);
     if (on) th.dataset.arrow = sortDir === 1 ? "▲" : "▼";
   });
+}
+
+// updateAlert hiển thị banner cảnh báo dựa trên các máy online:
+//   - ĐỎ (nghẽn): độ trễ ra internet cao + chỉ mặt máy đang tải nặng nhất.
+//   - VÀNG: có máy vượt ngưỡng băng thông nhưng mạng chưa nghẽn.
+function updateAlert(list) {
+  const el = document.getElementById("alert");
+  if (!list.length) { el.hidden = true; return; }
+
+  let top = null;
+  for (const m of list) { const u = usage(m); if (!top || u > top.u) top = { m, u }; }
+  const maxMs = list.reduce((mx, m) => Math.max(mx, m.wan_latency_ms || 0), 0);
+  const nm = esc(top.m.name) || esc(top.m.hostname) || "(máy chưa đặt tên)";
+
+  if (maxMs >= CONGEST_MS) {
+    const who = top.u > 0.5
+      ? `Nghi phạm dùng nhiều nhất: <b>${nm}</b> (↓${mbps(top.m.rx_mbps)} / ↑${mbps(top.m.tx_mbps)} Mbps).`
+      : `Không máy có agent nào đang tải nặng — có thể do thiết bị không cài agent (điện thoại, TV…).`;
+    el.className = "alert crit";
+    el.innerHTML = `🐢 <span>Mạng có dấu hiệu <b>NGHẼN</b> — độ trễ ra internet tới <b>${Math.round(maxMs)} ms</b>. ${who}</span>`;
+    el.hidden = false;
+  } else if (top.u >= bwThreshold) {
+    el.className = "alert warn";
+    el.innerHTML = `⚠️ <span><b>${nm}</b> đang dùng <b>${mbps(top.u)} Mbps</b> (≥ ngưỡng ${bwThreshold} Mbps). Theo dõi nếu mạng chậm.</span>`;
+    el.hidden = false;
+  } else {
+    el.hidden = true;
+  }
 }
 
 async function load() {
@@ -178,6 +249,7 @@ async function checkSession() {
   try {
     const s = await (await fetch("/api/v1/session")).json();
     document.getElementById("logout-form").hidden = !s.auth_enabled;
+    if (s.bw_threshold_mbps > 0) { bwThreshold = s.bw_threshold_mbps; render(); }
   } catch (e) { /* bỏ qua */ }
 }
 

@@ -153,10 +153,12 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }
 
-// handleSession cho dashboard biết trạng thái đăng nhập để hiện/ẩn nút Đăng xuất.
+// handleSession cho dashboard biết trạng thái đăng nhập (hiện/ẩn nút Đăng xuất)
+// và ngưỡng băng thông để tô đỏ máy vượt ngưỡng.
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, map[string]bool{
-		"auth_enabled":  s.authEnabled(),
-		"authenticated": s.authed(r),
+	writeJSON(w, map[string]any{
+		"auth_enabled":      s.authEnabled(),
+		"authenticated":     s.authed(r),
+		"bw_threshold_mbps": s.bwThreshold,
 	})
 }

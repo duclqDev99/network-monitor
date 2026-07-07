@@ -36,6 +36,7 @@ type Agent struct {
 	cfg      *Config
 	cfgPath  string
 	client   *http.Client
+	mon      *netMonitor // đo băng thông + độ trễ ra internet
 	lastOK   bool
 	lastTime time.Time
 	lastErr  string
@@ -102,6 +103,7 @@ func main() {
 		cfg:     cfg,
 		cfgPath: *configFlag,
 		client:  &http.Client{Timeout: 10 * time.Second},
+		mon:     newNetMonitor(),
 		kick:    make(chan struct{}, 1),
 	}
 
@@ -125,7 +127,13 @@ func main() {
 		return
 
 	case *once:
-		if err := a.report(); err != nil {
+		// Chạy monitor một nhịp ngắn để có ít nhất 1 mẫu tốc độ rồi mới gửi.
+		octx, ocancel := context.WithCancel(context.Background())
+		go a.mon.run(octx)
+		time.Sleep(sampleInterval + 500*time.Millisecond)
+		err := a.report()
+		ocancel()
+		if err != nil {
 			log.Fatalf("gửi thất bại: %v", err)
 		}
 		log.Println("đã gửi 1 báo cáo, thoát.")
@@ -158,6 +166,9 @@ func (a *Agent) loop(ctx context.Context) {
 	ticker := time.NewTicker(iv)
 	defer ticker.Stop()
 
+	// Bắt đầu đo băng thông/độ trễ nền trong suốt vòng đời agent.
+	go a.mon.run(ctx)
+
 	a.tryReport()
 	for {
 		select {
@@ -183,7 +194,7 @@ func (a *Agent) report() error {
 	cfg := *a.cfg
 	a.mu.Unlock()
 
-	rep := collect(&cfg)
+	rep := collect(&cfg, a.mon)
 
 	var sendErr error
 	if cfg.ServerURL == "" {
@@ -211,7 +222,8 @@ func (a *Agent) report() error {
 		a.lastErr = sendErr.Error()
 	} else {
 		a.lastErr = ""
-		log.Printf("đã gửi: LAN=%v WAN=%s", rep.LANIPs, orDash(rep.WANIP))
+		log.Printf("đã gửi: LAN=%v WAN=%s ↓%.1f/↑%.1f Mbps (đỉnh ↓%.1f/↑%.1f) WAN=%.0fms",
+			rep.LANIPs, orDash(rep.WANIP), rep.RxMbps, rep.TxMbps, rep.RxPeakMbps, rep.TxPeakMbps, rep.WANLatencyMs)
 	}
 	a.mu.Unlock()
 	return sendErr

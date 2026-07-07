@@ -11,14 +11,15 @@ import (
 // ServerConfig lưu cấu hình server để dịch vụ (chạy nền) đọc lại khi khởi động.
 // File này chứa mật khẩu admin nên lưu quyền 0600 (chỉ root đọc được).
 type ServerConfig struct {
-	Addr         string `json:"addr"`
-	DBPath       string `json:"db_path"`
-	AdminUser    string `json:"admin_user"`
-	AdminPass    string `json:"admin_pass"`
-	AgentToken   string `json:"agent_token,omitempty"`
-	DownloadDir  string `json:"download_dir,omitempty"`
-	OnlineWindow string `json:"online_window"` // dạng "2m"
-	SessionTTL   string `json:"session_ttl"`   // dạng "12h"
+	Addr         string  `json:"addr"`
+	DBPath       string  `json:"db_path"`
+	AdminUser    string  `json:"admin_user"`
+	AdminPass    string  `json:"admin_pass"`
+	AgentToken   string  `json:"agent_token,omitempty"`
+	DownloadDir  string  `json:"download_dir,omitempty"`
+	OnlineWindow string  `json:"online_window"`     // dạng "2m"
+	SessionTTL   string  `json:"session_ttl"`       // dạng "12h"
+	BwThreshold  float64 `json:"bw_threshold_mbps"` // ngưỡng "ngốn mạng" (Mbps); 0 = mặc định
 }
 
 // defaultServerConfigPath: nơi lưu config CỐ ĐỊNH theo máy (để dịch vụ root đọc).

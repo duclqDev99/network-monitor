@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -45,6 +46,7 @@ func main() {
 		window      = fs.Duration("online-window", 2*time.Minute, "coi máy là online nếu thấy trong khoảng này")
 		sessionTTL  = fs.Duration("session-ttl", 12*time.Hour, "thời gian sống của phiên đăng nhập")
 		downloadDir = fs.String("download-dir", envOr("IPMANG_DOWNLOAD_DIR", "bin/release"), "thư mục binary agent để phát qua /download/ (rỗng = tắt)")
+		bwThreshold = fs.Float64("bw-threshold", envFloat("IPMANG_BW_THRESHOLD", 50), "ngưỡng băng thông (Mbps) coi là ngốn mạng — dashboard tô đỏ máy vượt ngưỡng")
 		configFlag  = fs.String("config", defaultServerConfigPath(), "đường dẫn file config (dùng cho dịch vụ)")
 	)
 	_ = fs.Parse(rest)
@@ -75,6 +77,7 @@ func main() {
 		DownloadDir:  *downloadDir,
 		OnlineWindow: window.String(),
 		SessionTTL:   sessionTTL.String(),
+		BwThreshold:  *bwThreshold,
 	}
 
 	switch {
@@ -126,6 +129,16 @@ func main() {
 func envOr(k, def string) string {
 	if v := os.Getenv(k); v != "" {
 		return v
+	}
+	return def
+}
+
+// envFloat đọc biến môi trường dạng số thực, trả về def nếu rỗng/không hợp lệ.
+func envFloat(k string, def float64) float64 {
+	if v := os.Getenv(k); v != "" {
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return f
+		}
 	}
 	return def
 }

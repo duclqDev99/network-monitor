@@ -14,11 +14,12 @@ import (
 
 const agentVersion = "0.1.0"
 
-// collect thu thập thông tin mạng hiện tại của máy.
-func collect(cfg *Config) model.Report {
+// collect thu thập thông tin mạng hiện tại của máy. Nếu mon != nil thì kèm theo
+// chỉ số băng thông/độ trễ đo được trong chu kỳ vừa qua.
+func collect(cfg *Config, mon *netMonitor) model.Report {
 	host, _ := os.Hostname()
 	lan, mac := localNet()
-	return model.Report{
+	rep := model.Report{
 		MachineID:    cfg.MachineID,
 		Name:         cfg.Name,
 		Hostname:     host,
@@ -29,6 +30,10 @@ func collect(cfg *Config) model.Report {
 		MAC:          mac,
 		AgentVersion: agentVersion,
 	}
+	if mon != nil {
+		rep.RxMbps, rep.TxMbps, rep.RxPeakMbps, rep.TxPeakMbps, rep.WANLatencyMs, rep.WANLoss = mon.snapshot()
+	}
+	return rep
 }
 
 // localNet trả về danh sách IPv4 nội bộ và địa chỉ MAC của card mạng chính.

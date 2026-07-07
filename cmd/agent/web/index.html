@@ -79,6 +79,8 @@
       <div class="row"><span class="k">IP nội bộ (LAN)</span><span class="v" id="s-lan">—</span></div>
       <div class="row"><span class="k">IP công cộng (WAN)</span><span class="v" id="s-wan">—</span></div>
       <div class="row"><span class="k">MAC</span><span class="v" id="s-mac">—</span></div>
+      <div class="row"><span class="k">Băng thông (↓ tải / ↑ đẩy)</span><span class="v" id="s-bw">—</span></div>
+      <div class="row"><span class="k">Độ trễ internet</span><span class="v" id="s-wanms">—</span></div>
       <div class="row"><span class="k">Gửi lần cuối</span><span class="v" id="s-last">—</span></div>
     </div>
   </div>
@@ -117,6 +119,9 @@ async function refresh() {
     document.getElementById("s-lan").textContent = (s.lan_ips || []).join(", ") || "—";
     document.getElementById("s-wan").textContent = s.wan_ip || "—";
     document.getElementById("s-mac").textContent = s.mac || "—";
+    const rx = (s.rx_mbps || 0), tx = (s.tx_mbps || 0);
+    document.getElementById("s-bw").textContent = "↓ " + rx.toFixed(1) + " / ↑ " + tx.toFixed(1) + " Mbps";
+    document.getElementById("s-wanms").textContent = s.wan_latency_ms ? Math.round(s.wan_latency_ms) + " ms" : "—";
     document.getElementById("s-last").textContent = relTime(s.last_report);
   } catch (e) { /* bỏ qua lỗi tạm thời */ }
 }

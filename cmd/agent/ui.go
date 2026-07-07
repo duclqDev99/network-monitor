@@ -29,6 +29,9 @@ type statusResp struct {
 	WANIP      string   `json:"wan_ip"`
 	MAC        string   `json:"mac"`
 	IntervalS  int      `json:"interval_seconds"`
+	RxMbps     float64  `json:"rx_mbps"`
+	TxMbps     float64  `json:"tx_mbps"`
+	WANLatency float64  `json:"wan_latency_ms"`
 	LastOK     bool     `json:"last_ok"`
 	LastError  string   `json:"last_error"`
 	LastReport string   `json:"last_report"`
@@ -69,18 +72,21 @@ func (a *Agent) handleStatus(w http.ResponseWriter, r *http.Request) {
 	cfg := *a.cfg
 	rep := a.lastRep
 	resp := statusResp{
-		MachineID: cfg.MachineID,
-		Name:      cfg.Name,
-		ServerURL: cfg.ServerURL,
-		Hostname:  rep.Hostname,
-		OS:        rep.OS,
-		Arch:      rep.Arch,
-		LANIPs:    rep.LANIPs,
-		WANIP:     rep.WANIP,
-		MAC:       rep.MAC,
-		IntervalS: cfg.Interval,
-		LastOK:    a.lastOK,
-		LastError: a.lastErr,
+		MachineID:  cfg.MachineID,
+		Name:       cfg.Name,
+		ServerURL:  cfg.ServerURL,
+		Hostname:   rep.Hostname,
+		OS:         rep.OS,
+		Arch:       rep.Arch,
+		LANIPs:     rep.LANIPs,
+		WANIP:      rep.WANIP,
+		MAC:        rep.MAC,
+		IntervalS:  cfg.Interval,
+		RxMbps:     rep.RxMbps,
+		TxMbps:     rep.TxMbps,
+		WANLatency: rep.WANLatencyMs,
+		LastOK:     a.lastOK,
+		LastError:  a.lastErr,
 	}
 	if !a.lastTime.IsZero() {
 		resp.LastReport = a.lastTime.Format(time.RFC3339)

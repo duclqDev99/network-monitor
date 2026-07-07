@@ -24,6 +24,7 @@ type Server struct {
 	adminPass    string        // mật khẩu admin (rỗng = tắt đăng nhập)
 	sessions     *sessionStore // phiên đăng nhập
 	downloadDir  string        // thư mục chứa binary agent để phát qua /download/ (rỗng = tắt)
+	bwThreshold  float64       // ngưỡng băng thông (Mbps) coi là "ngốn mạng"; dashboard tô đỏ máy vượt ngưỡng
 }
 
 // SetDownloadDir bật phát binary agent qua HTTP tại /download/ (dùng cho máy
@@ -31,7 +32,11 @@ type Server struct {
 func (s *Server) SetDownloadDir(dir string) { s.downloadDir = dir }
 
 // New tạo Server mới. adminPass rỗng nghĩa là không bật đăng nhập.
-func New(store *Store, agentToken, adminUser, adminPass string, onlineWindow, sessionTTL time.Duration) *Server {
+// bwThreshold <= 0 sẽ dùng mặc định defaultBwThreshold.
+func New(store *Store, agentToken, adminUser, adminPass string, onlineWindow, sessionTTL time.Duration, bwThreshold float64) *Server {
+	if bwThreshold <= 0 {
+		bwThreshold = defaultBwThreshold
+	}
 	return &Server{
 		store:        store,
 		agentToken:   agentToken,
@@ -39,8 +44,13 @@ func New(store *Store, agentToken, adminUser, adminPass string, onlineWindow, se
 		adminUser:    adminUser,
 		adminPass:    adminPass,
 		sessions:     newSessionStore(sessionTTL),
+		bwThreshold:  bwThreshold,
 	}
 }
+
+// defaultBwThreshold là ngưỡng mặc định (Mbps): một máy dùng vượt mức này được
+// coi là "ngốn mạng". Chỉnh theo dung lượng gói cước bằng cờ -bw-threshold.
+const defaultBwThreshold = 50
 
 // Handler trả về http.Handler đã gắn đủ route.
 func (s *Server) Handler() http.Handler {

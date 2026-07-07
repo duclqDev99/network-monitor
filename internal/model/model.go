@@ -14,6 +14,17 @@ type Report struct {
 	WANIP        string   `json:"wan_ip"`        // IP công cộng (WAN), có thể rỗng nếu không có internet
 	MAC          string   `json:"mac"`           // Địa chỉ MAC của card mạng chính
 	AgentVersion string   `json:"agent_version"` // Phiên bản agent
+
+	// Chỉ số băng thông đo trong chu kỳ vừa qua (để phát hiện máy "ngốn mạng").
+	RxMbps     float64 `json:"rx_mbps"`      // Tải xuống trung bình (Mbps)
+	TxMbps     float64 `json:"tx_mbps"`      // Tải lên trung bình (Mbps)
+	RxPeakMbps float64 `json:"rx_peak_mbps"` // Đỉnh tải xuống tức thời (Mbps)
+	TxPeakMbps float64 `json:"tx_peak_mbps"` // Đỉnh tải lên tức thời (Mbps)
+
+	// Tín hiệu nghẽn đường truyền: độ trễ ra internet đo bằng TCP-connect.
+	// Khi ai đó bão hoà uplink, độ trễ này tăng vọt ở tất cả các máy (bufferbloat).
+	WANLatencyMs float64 `json:"wan_latency_ms"` // Độ trễ ra internet (ms), 0 nếu không đo được
+	WANLoss      float64 `json:"wan_loss"`       // Tỉ lệ mất kết nối khi đo (0..1)
 }
 
 // Machine là bản ghi lưu trên server: Report + dấu thời gian phía server.
