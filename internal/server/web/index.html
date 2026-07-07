@@ -72,6 +72,15 @@
   .bw .up { color: var(--muted); }
   .hogpill { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); font-size: 10.5px; font-weight: 700; vertical-align: middle; }
   .warnms { color: #d97706; font-weight: 600; }
+  /* Điều khiển ép cập nhật phiên bản agent */
+  .upd { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .upd-label { color: var(--muted); font-size: 12.5px; }
+  .upd input { padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); color: var(--text); width: 92px; font-size: 13px; }
+  .upd input:focus { outline: none; border-color: var(--accent); }
+  .upd-btn { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 12.5px; font-weight: 600; }
+  .upd-btn:hover { filter: brightness(1.08); }
+  .verpill-old { display: inline-block; margin-left: 6px; padding: 1px 6px; border-radius: 999px; background: color-mix(in srgb, #f59e0b 20%, transparent); color: #b45309; font-size: 10.5px; font-weight: 700; vertical-align: middle; }
+  @media (prefers-color-scheme: dark) { .verpill-old { color: #fbbf24; } }
 </style>
 </head>
 <body>
@@ -84,6 +93,12 @@
       <span>Băng thông: <b id="c-bw">↓0 / ↑0</b> Mbps</span>
     </div>
     <div class="spacer"></div>
+    <div class="upd">
+      <span class="upd-label">Agent đích:</span>
+      <input id="tv" type="text" placeholder="vd 0.1.1" title="Phiên bản agent muốn ép. Bỏ trống để tắt ép cập nhật." />
+      <button id="tv-apply" class="upd-btn">Cập nhật tất cả</button>
+      <span id="tv-cur" class="muted"></span>
+    </div>
     <input id="q" type="search" placeholder="Tìm tên, IP, hostname…" />
     <span class="live"><span class="dot"></span>Tự cập nhật</span>
     <form method="post" action="/logout" id="logout-form" hidden>
@@ -101,6 +116,7 @@
           <th data-k="name">Tên nhân viên</th>
           <th data-k="hostname">Máy</th>
           <th data-k="os">HĐH</th>
+          <th data-k="ver">Agent</th>
           <th data-k="rx">Tải xuống</th>
           <th data-k="tx">Tải lên</th>
           <th data-k="wanms">Độ trễ WAN</th>
@@ -115,13 +131,26 @@
     </table>
     <div id="empty" class="empty" hidden>Chưa có máy nào gửi dữ liệu. Hãy cài agent lên máy nhân viên.</div>
   </div>
-  <div class="foot">Dữ liệu làm mới mỗi 5 giây · máy <b>online</b> nếu gửi tin trong 2 phút gần nhất · máy dùng ≥ ngưỡng băng thông được đánh dấu <b>NGỐN MẠNG</b> · băng thông là mức đo trên card mạng máy đó (gồm cả traffic LAN nội bộ).</div>
+  <div class="foot">Dữ liệu làm mới mỗi 5 giây · máy <b>online</b> nếu gửi tin trong 2 phút gần nhất · máy dùng ≥ ngưỡng băng thông được đánh dấu <b>NGỐN MẠNG</b> · băng thông là mức đo trên card mạng máy đó (gồm cả traffic LAN nội bộ). Đặt <b>Agent đích</b> để ép mọi agent tự cập nhật lên phiên bản mới (server phải có sẵn binary agent trong thư mục phát hành).</div>
 
 <script>
 let data = [];
 let sortKey = "online", sortDir = -1;
 let bwThreshold = 50;      // ngưỡng "ngốn mạng" (Mbps), server gửi qua /api/v1/session
+let targetVersion = "";    // phiên bản agent đích admin đang ép (rỗng = không ép)
 const CONGEST_MS = 150;    // độ trễ WAN từ mức này coi là có dấu hiệu nghẽn
+
+// versionNewer: đối chiếu logic model.VersionNewer phía server để tô nhãn "cần cập nhật".
+function versionNewer(a, b) {
+  const pa = (a || "").replace(/^v/, "").split("."), pb = (b || "").replace(/^v/, "").split(".");
+  const na = pa.map(Number), nb = pb.map(Number);
+  if (na.some(isNaN) || nb.some(isNaN) || !a || !b) return !!a && a !== b;
+  for (let i = 0; i < Math.max(na.length, nb.length); i++) {
+    const x = na[i] || 0, y = nb[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
 
 // usage: tổng băng thông (tải xuống + tải lên) của một máy, tính bằng Mbps.
 function usage(m) { return (m.rx_mbps || 0) + (m.tx_mbps || 0); }
@@ -143,6 +172,7 @@ function sortVal(m, k) {
     case "name": return (m.name || "").toLowerCase();
     case "hostname": return (m.hostname || "").toLowerCase();
     case "os": return (m.os || "") + (m.arch || "");
+    case "ver": return m.agent_version || "";
     case "rx": return m.rx_mbps || 0;
     case "tx": return m.tx_mbps || 0;
     case "wanms": return m.wan_latency_ms || 0;
@@ -183,12 +213,15 @@ function render() {
     const slow = (m.wan_latency_ms || 0) >= CONGEST_MS;
     const unit = m.online ? ' <span class="up">Mbps</span>' : '';
     const msTxt = (m.online && m.wan_latency_ms) ? Math.round(m.wan_latency_ms) + " ms" : '<span class="muted">—</span>';
+    const outdated = targetVersion && m.agent_version && versionNewer(targetVersion, m.agent_version);
+    const verTxt = esc(m.agent_version) || '<span class="muted">—</span>';
     return `
     <tr class="${hog ? 'hog' : ''}">
       <td><span class="dot ${m.online ? 'on' : 'off'}"></span>${m.online ? 'Online' : 'Offline'}</td>
       <td class="name">${esc(m.name) || '<span class="muted">(chưa đặt tên)</span>'}${hog ? '<span class="hogpill">NGỐN MẠNG</span>' : ''}</td>
       <td>${esc(m.hostname)}</td>
       <td class="muted">${esc(m.os)}/${esc(m.arch)}</td>
+      <td class="mono">${verTxt}${outdated ? '<span class="verpill-old" title="Sẽ tự cập nhật lên ' + esc(targetVersion) + ' ở lần gửi kế tiếp">cần cập nhật</span>' : ''}</td>
       <td class="bw" title="đỉnh ↓${mbps(m.rx_peak_mbps)} Mbps">${m.online ? mbps(m.rx_mbps) + unit : '<span class="muted">—</span>'}</td>
       <td class="bw" title="đỉnh ↑${mbps(m.tx_peak_mbps)} Mbps">${m.online ? mbps(m.tx_mbps) + unit : '<span class="muted">—</span>'}</td>
       <td class="bw ${slow ? 'warnms' : 'muted'}">${msTxt}</td>
@@ -249,7 +282,12 @@ async function checkSession() {
   try {
     const s = await (await fetch("/api/v1/session")).json();
     document.getElementById("logout-form").hidden = !s.auth_enabled;
-    if (s.bw_threshold_mbps > 0) { bwThreshold = s.bw_threshold_mbps; render(); }
+    if (s.bw_threshold_mbps > 0) { bwThreshold = s.bw_threshold_mbps; }
+    targetVersion = s.target_agent_version || "";
+    const tv = document.getElementById("tv");
+    if (document.activeElement !== tv) tv.value = targetVersion;
+    document.getElementById("tv-cur").textContent = targetVersion ? "đang ép: " + targetVersion : "chưa ép";
+    render();
   } catch (e) { /* bỏ qua */ }
 }
 
@@ -265,6 +303,25 @@ document.getElementById("rows").addEventListener("click", async e => {
   if (!confirm("Xoá máy này khỏi danh sách? (Nếu agent còn chạy, nó sẽ xuất hiện lại ở lần gửi kế tiếp.)")) return;
   await fetch("/api/v1/machines/" + encodeURIComponent(btn.dataset.id), { method: "DELETE" });
   load();
+});
+
+// Ép cập nhật: đặt phiên bản agent đích. Agent cũ hơn sẽ tự nâng cấp ở heartbeat kế tiếp.
+document.getElementById("tv-apply").addEventListener("click", async () => {
+  const v = document.getElementById("tv").value.trim();
+  const msg = v
+    ? `Ép mọi agent cũ hơn ${v} tự cập nhật lên ${v}?\n(Cần có binary agent tương ứng trong thư mục phát hành của server.)`
+    : "Tắt ép cập nhật? Agent sẽ giữ nguyên phiên bản hiện tại.";
+  if (!confirm(msg)) return;
+  try {
+    const r = await fetch("/api/v1/update", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version: v }),
+    });
+    if (r.status === 401) { location.href = "/login"; return; }
+    if (!r.ok) { alert("Lưu phiên bản đích thất bại (" + r.status + ")."); return; }
+    await checkSession();
+  } catch (e) { alert("Lỗi mạng khi lưu phiên bản đích."); }
 });
 
 checkSession();

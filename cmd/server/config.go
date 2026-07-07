@@ -20,6 +20,10 @@ type ServerConfig struct {
 	OnlineWindow string  `json:"online_window"`     // dạng "2m"
 	SessionTTL   string  `json:"session_ttl"`       // dạng "12h"
 	BwThreshold  float64 `json:"bw_threshold_mbps"` // ngưỡng "ngốn mạng" (Mbps); 0 = mặc định
+
+	// TargetAgentVersion: phiên bản agent admin muốn ép; rỗng = không ép cập nhật.
+	// Admin đổi qua dashboard; giá trị được ghi lại vào file này để giữ sau khi khởi động lại.
+	TargetAgentVersion string `json:"target_agent_version,omitempty"`
 }
 
 // defaultServerConfigPath: nơi lưu config CỐ ĐỊNH theo máy (để dịch vụ root đọc).

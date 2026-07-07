@@ -32,16 +32,18 @@ import (
 
 // Agent giữ trạng thái dùng chung giữa vòng lặp gửi báo cáo và giao diện cục bộ.
 type Agent struct {
-	mu       sync.Mutex
-	cfg      *Config
-	cfgPath  string
-	client   *http.Client
-	mon      *netMonitor // đo băng thông + độ trễ ra internet
-	lastOK   bool
-	lastTime time.Time
-	lastErr  string
-	lastRep  model.Report
-	kick     chan struct{} // báo hiệu "gửi ngay" khi người dùng đổi tên
+	mu            sync.Mutex
+	cfg           *Config
+	cfgPath       string
+	client        *http.Client
+	mon           *netMonitor // đo băng thông + độ trễ ra internet
+	lastOK        bool
+	lastTime      time.Time
+	lastErr       string
+	lastRep       model.Report
+	kick          chan struct{} // báo hiệu "gửi ngay" khi người dùng đổi tên
+	updating      bool          // đang trong quá trình tự cập nhật (chặn kích hoạt trùng)
+	updateSkipped string        // phiên bản đã bỏ qua và ghi log (tránh spam log mỗi heartbeat)
 }
 
 var verbs = map[string]bool{
@@ -196,11 +198,14 @@ func (a *Agent) report() error {
 
 	rep := collect(&cfg, a.mon)
 
-	var sendErr error
+	var (
+		update  *model.UpdateInfo
+		sendErr error
+	)
 	if cfg.ServerURL == "" {
 		sendErr = fmt.Errorf("chưa cấu hình địa chỉ server")
 	} else {
-		sendErr = a.send(&cfg, rep)
+		update, sendErr = a.send(&cfg, rep)
 	}
 
 	// Gửi thất bại (hoặc chưa biết server): dò tìm server trong LAN rồi thử lại.
@@ -210,8 +215,13 @@ func (a *Agent) report() error {
 			log.Printf("dò tìm thấy server trong LAN: %s (trước đó: %s)", url, orDash(cfg.ServerURL))
 			a.setServerURL(url)
 			cfg.ServerURL = url
-			sendErr = a.send(&cfg, rep)
+			update, sendErr = a.send(&cfg, rep)
 		}
+	}
+
+	// Server yêu cầu nâng cấp -> tự tải bản mới, thay binary và khởi động lại.
+	if sendErr == nil && update != nil {
+		a.maybeUpdate(*update)
 	}
 
 	a.mu.Lock()
@@ -229,12 +239,13 @@ func (a *Agent) report() error {
 	return sendErr
 }
 
-func (a *Agent) send(cfg *Config, rep model.Report) error {
+// send POST báo cáo lên server và trả về chỉ dẫn tự cập nhật (nếu server gửi kèm).
+func (a *Agent) send(cfg *Config, rep model.Report) (*model.UpdateInfo, error) {
 	body, _ := json.Marshal(rep)
 	url := strings.TrimRight(cfg.ServerURL, "/") + "/api/v1/report"
 	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if cfg.Token != "" {
@@ -242,14 +253,19 @@ func (a *Agent) send(cfg *Config, rep model.Report) error {
 	}
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("server trả về %s", resp.Status)
+		return nil, fmt.Errorf("server trả về %s", resp.Status)
 	}
-	return nil
+	// Thân phản hồi là JSON tuỳ chọn (server cũ trả 204 rỗng -> bỏ qua).
+	var rr model.ReportResponse
+	if len(bytes.TrimSpace(respBody)) > 0 {
+		_ = json.Unmarshal(respBody, &rr)
+	}
+	return rr.Update, nil
 }
 
 // setServerURL cập nhật địa chỉ server (thường sau khi dò tìm được) và lưu vào

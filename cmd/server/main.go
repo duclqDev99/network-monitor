@@ -115,7 +115,7 @@ func main() {
 	}
 
 	// Mặc định: chạy foreground (dev / thủ công).
-	stop, err := startServer(cfg)
+	stop, err := startServer(cfg, *configFlag)
 	if err != nil {
 		log.Fatalf("%v", err)
 	}

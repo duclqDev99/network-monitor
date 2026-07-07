@@ -90,6 +90,28 @@ curl -fsSL http://<ip-server>:8080/download/lan-install.sh | sudo sh
 
 > Server cài kiểu này chạy như **dịch vụ** (`ip-mang-server`), tự bật lại sau khi khởi động máy. Gỡ: `sudo ip-mang-server uninstall`. Điều khiển: `ip-mang-server start|stop|status`.
 
+## Cập nhật agent từ xa qua dashboard (tự động)
+
+Không cần đụng vào từng máy nhân viên: đặt **phiên bản đích** trên dashboard, mọi
+agent đang chạy **tự tải bản mới, thay binary và khởi động lại** ở lần gửi tin kế tiếp.
+
+**Cách dùng (2 bước):**
+1. Đưa binary agent bản mới vào **thư mục phát hành** của server (`-download-dir`,
+   mặc định `bin/release`) — đúng tên `agent-<os>-<arch>[.exe]` như `make release` tạo ra.
+   *(Cài server bằng `server-install` đã tự tải sẵn các binary này vào `/download`.)*
+2. Ở dashboard, ô **“Agent đích”** → gõ số phiên bản mới (vd `0.1.1`) → **Cập nhật tất cả**.
+
+Cơ chế: mỗi heartbeat, server so phiên bản agent báo lên với phiên bản đích; nếu cũ hơn,
+server đính kèm link tải trong phản hồi. Agent tải từ chính server (`/download/…` qua HTTP
+nội bộ, không cần internet/GitHub), thay binary rồi để trình quản lý dịch vụ chạy lại bản mới.
+
+- Cột **Agent** trong bảng hiện phiên bản từng máy; máy cũ hơn phiên bản đích được gắn nhãn **cần cập nhật**.
+- Để **tắt ép**: xoá trống ô rồi bấm Cập nhật (agent giữ nguyên phiên bản hiện tại).
+- Chỉ agent **đang chạy như dịch vụ** mới tự cập nhật (bản chạy tương tác/`-once` thì bỏ qua).
+- Trên Linux (systemd) agent chờ ~120s mới bật lại sau khi thay binary; macOS/Windows gần như tức thì.
+- An toàn: agent bỏ qua nếu tải về hỏng (file quá nhỏ) và không lặp vô hạn nếu binary trên server bị sai phiên bản.
+- Phiên bản đích được lưu vào config của server nên **giữ nguyên** sau khi khởi động lại dịch vụ.
+
 ## Cài đặt trên máy nhân viên (bản đóng gói offline)
 
 Ngoài cách trên, vẫn có bản cài đóng gói **nhúng sẵn địa chỉ server**; nhân viên
@@ -149,9 +171,10 @@ agent -once -server URL    gửi 1 lần rồi thoát (test)
 
 ## API
 
-- `POST /api/v1/report` — agent gửi heartbeat (mở, bảo vệ bằng agent-token).
+- `POST /api/v1/report` — agent gửi heartbeat (mở, bảo vệ bằng agent-token). Phản hồi có thể kèm `{"update":{"version","url"}}` để yêu cầu agent tự cập nhật.
 - `GET /api/v1/machines` — danh sách máy (cần đăng nhập).
 - `DELETE /api/v1/machines/{id}` — xoá 1 máy (cần đăng nhập).
+- `POST /api/v1/update` — đặt phiên bản agent đích (`{"version":"0.1.1"}`; rỗng = tắt ép) (cần đăng nhập).
 - `GET|POST /login`, `POST /logout`, `GET /api/v1/session` — đăng nhập admin.
 
 ## Cấu trúc mã nguồn

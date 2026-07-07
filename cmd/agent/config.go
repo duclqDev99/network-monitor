@@ -16,6 +16,10 @@ type Config struct {
 	ServerURL string `json:"server_url"`       // địa chỉ server admin
 	Token     string `json:"token,omitempty"`  // token (nếu server bật)
 	Interval  int    `json:"interval_seconds"` // chu kỳ gửi (giây)
+
+	// LastUpdateVersion: phiên bản mà agent đã cố tự cập nhật lên gần nhất. Dùng để
+	// KHÔNG lặp tải/khởi động lại vô hạn nếu binary trên server bị sai phiên bản.
+	LastUpdateVersion string `json:"last_update_version,omitempty"`
 }
 
 // defaultConfigPath trả về đường dẫn config CỐ ĐỊNH theo máy (không phụ thuộc user),

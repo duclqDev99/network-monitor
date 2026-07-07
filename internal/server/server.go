@@ -7,6 +7,10 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
 	"time"
 
 	"check-ip-mang/internal/model"
@@ -25,11 +29,80 @@ type Server struct {
 	sessions     *sessionStore // phiên đăng nhập
 	downloadDir  string        // thư mục chứa binary agent để phát qua /download/ (rỗng = tắt)
 	bwThreshold  float64       // ngưỡng băng thông (Mbps) coi là "ngốn mạng"; dashboard tô đỏ máy vượt ngưỡng
+
+	mu              sync.RWMutex       // bảo vệ targetVersion + onVersionChange
+	targetVersion   string             // phiên bản agent admin muốn ép; rỗng = không ép cập nhật
+	onVersionChange func(string) error // gọi khi admin đổi phiên bản đích (để ghi ra file config)
 }
 
 // SetDownloadDir bật phát binary agent qua HTTP tại /download/ (dùng cho máy
 // bị chặn HTTPS/GitHub: cài bằng http://<server>:8080/download/lan-install.sh).
 func (s *Server) SetDownloadDir(dir string) { s.downloadDir = dir }
+
+// SetTargetAgentVersion đặt phiên bản đích ban đầu (nạp từ config khi khởi động).
+func (s *Server) SetTargetAgentVersion(v string) {
+	s.mu.Lock()
+	s.targetVersion = strings.TrimSpace(v)
+	s.mu.Unlock()
+}
+
+// OnTargetVersionChange đăng ký hàm được gọi khi admin đổi phiên bản đích, dùng để
+// ghi lại vào file config để giữ nguyên sau khi khởi động lại dịch vụ.
+func (s *Server) OnTargetVersionChange(fn func(string) error) {
+	s.mu.Lock()
+	s.onVersionChange = fn
+	s.mu.Unlock()
+}
+
+// TargetAgentVersion trả về phiên bản agent đích hiện tại (rỗng = không ép cập nhật).
+func (s *Server) TargetAgentVersion() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.targetVersion
+}
+
+// setTargetAgentVersion cập nhật phiên bản đích lúc chạy (admin bấm nút) và lưu lại.
+func (s *Server) setTargetAgentVersion(v string) error {
+	v = strings.TrimSpace(v)
+	s.mu.Lock()
+	s.targetVersion = v
+	fn := s.onVersionChange
+	s.mu.Unlock()
+	if fn != nil {
+		return fn(v)
+	}
+	return nil
+}
+
+// updateFor quyết định có gửi chỉ dẫn tự cập nhật cho một agent hay không.
+// Trả về nil nếu: chưa đặt phiên bản đích, chưa bật phát binary, thiếu thông tin
+// OS/Arch, phiên bản đích không mới hơn, hoặc chưa có binary phù hợp trong thư mục phát hành.
+func (s *Server) updateFor(rep model.Report, host string) *model.UpdateInfo {
+	target := s.TargetAgentVersion()
+	if target == "" || s.downloadDir == "" || rep.OS == "" || rep.Arch == "" {
+		return nil
+	}
+	if !model.VersionNewer(target, rep.AgentVersion) {
+		return nil
+	}
+	asset := agentAssetName(rep.OS, rep.Arch)
+	if _, err := os.Stat(filepath.Join(s.downloadDir, asset)); err != nil {
+		return nil // chưa có binary cho nền tảng này -> không ép cập nhật vô ích
+	}
+	return &model.UpdateInfo{
+		Version: target,
+		URL:     "http://" + host + "/download/" + asset,
+	}
+}
+
+// agentAssetName trả về tên file binary agent theo nền tảng, khớp cách Makefile phát hành.
+func agentAssetName(goos, goarch string) string {
+	name := "agent-" + goos + "-" + goarch
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return name
+}
 
 // New tạo Server mới. adminPass rỗng nghĩa là không bật đăng nhập.
 // bwThreshold <= 0 sẽ dùng mặc định defaultBwThreshold.
@@ -68,6 +141,7 @@ func (s *Server) Handler() http.Handler {
 	// Khu vực admin: cần đăng nhập.
 	mux.Handle("GET /api/v1/machines", s.requireAuth(http.HandlerFunc(s.handleList)))
 	mux.Handle("DELETE /api/v1/machines/{id}", s.requireAuth(http.HandlerFunc(s.handleDelete)))
+	mux.Handle("POST /api/v1/update", s.requireAuth(http.HandlerFunc(s.handleSetVersion)))
 
 	// Phát binary agent qua HTTP (không cần đăng nhập) — dùng cho máy chặn HTTPS/GitHub.
 	if s.downloadDir != "" {
@@ -133,7 +207,32 @@ func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "store error", http.StatusInternalServerError)
 		return
 	}
-	w.WriteHeader(http.StatusNoContent)
+	// Trả về chỉ dẫn tự cập nhật (nếu có). Dùng r.Host để agent tải binary từ đúng
+	// địa chỉ nó vừa gửi tới, kể cả khi server có nhiều IP/tên miền nội bộ.
+	resp := model.ReportResponse{Update: s.updateFor(rep, r.Host)}
+	if resp.Update != nil {
+		log.Printf("báo agent %s (%s/%s) cập nhật %s -> %s", rep.MachineID, rep.OS, rep.Arch, rep.AgentVersion, resp.Update.Version)
+	}
+	writeJSON(w, resp)
+}
+
+// handleSetVersion đặt phiên bản agent đích. Đặt rỗng để tắt ép cập nhật.
+// Mọi agent đang chạy phiên bản cũ hơn sẽ tự nâng cấp ở lần heartbeat kế tiếp.
+func (s *Server) handleSetVersion(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Version string `json:"version"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	if err := s.setTargetAgentVersion(req.Version); err != nil {
+		log.Printf("lưu phiên bản đích lỗi: %v", err)
+		http.Error(w, "store error", http.StatusInternalServerError)
+		return
+	}
+	log.Printf("admin đặt phiên bản agent đích = %q", s.TargetAgentVersion())
+	writeJSON(w, map[string]any{"target_agent_version": s.TargetAgentVersion()})
 }
 
 // handleList trả về danh sách máy cho dashboard admin.

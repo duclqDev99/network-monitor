@@ -1,7 +1,11 @@
 // Package model chứa các struct dùng chung giữa agent (client) và server.
 package model
 
-import "time"
+import (
+	"strconv"
+	"strings"
+	"time"
+)
 
 // Report là dữ liệu agent gửi lên server mỗi lần "heartbeat".
 type Report struct {
@@ -33,4 +37,59 @@ type Machine struct {
 	FirstSeen time.Time `json:"first_seen"` // Lần đầu tiên thấy máy này
 	LastSeen  time.Time `json:"last_seen"`  // Lần cuối nhận được tin
 	Online    bool      `json:"online"`     // Tính tại thời điểm truy vấn (không lưu)
+}
+
+// UpdateInfo là chỉ dẫn tự cập nhật mà server gửi kèm trong phản hồi heartbeat.
+// Khác nil nghĩa là admin đã yêu cầu agent nâng lên phiên bản mới.
+type UpdateInfo struct {
+	Version string `json:"version"` // phiên bản đích agent nên chạy
+	URL     string `json:"url"`     // nơi tải binary mới (HTTP từ chính server)
+}
+
+// ReportResponse là phần thân JSON server trả về cho mỗi heartbeat của agent.
+// Agent phiên bản cũ (chỉ đọc mã trạng thái) vẫn hoạt động bình thường vì bỏ qua thân này.
+type ReportResponse struct {
+	Update *UpdateInfo `json:"update,omitempty"`
+}
+
+// VersionNewer trả về true nếu a mới hơn b khi so sánh dạng "x.y.z" (bỏ qua tiền tố "v").
+// Nếu một trong hai không phân tích được, coi là "mới hơn" khi hai chuỗi khác nhau
+// và a khác rỗng — đủ an toàn để admin chủ động ép cập nhật.
+func VersionNewer(a, b string) bool {
+	pa, oka := parseVersion(a)
+	pb, okb := parseVersion(b)
+	if !oka || !okb {
+		return a != "" && a != b
+	}
+	for i := 0; i < len(pa) || i < len(pb); i++ {
+		var x, y int
+		if i < len(pa) {
+			x = pa[i]
+		}
+		if i < len(pb) {
+			y = pb[i]
+		}
+		if x != y {
+			return x > y
+		}
+	}
+	return false
+}
+
+// parseVersion tách "1.2.3" thành []int{1,2,3}; trả về ok=false nếu có phần không phải số.
+func parseVersion(s string) ([]int, bool) {
+	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
+	if s == "" {
+		return nil, false
+	}
+	parts := strings.Split(s, ".")
+	out := make([]int, len(parts))
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil {
+			return nil, false
+		}
+		out[i] = n
+	}
+	return out, true
 }

@@ -157,8 +157,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 // và ngưỡng băng thông để tô đỏ máy vượt ngưỡng.
 func (s *Server) handleSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
-		"auth_enabled":      s.authEnabled(),
-		"authenticated":     s.authed(r),
-		"bw_threshold_mbps": s.bwThreshold,
+		"auth_enabled":         s.authEnabled(),
+		"authenticated":        s.authed(r),
+		"bw_threshold_mbps":    s.bwThreshold,
+		"target_agent_version": s.TargetAgentVersion(),
 	})
 }

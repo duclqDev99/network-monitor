@@ -19,13 +19,24 @@ const serverServiceName = "ip-mang-server"
 
 // startServer dựng HTTP server + dịch vụ dò tìm theo cfg; trả về hàm dừng.
 // Dùng chung cho cả chế độ foreground (dev) lẫn thân dịch vụ (kardianos).
-func startServer(cfg *ServerConfig) (stop func(), err error) {
+// cfgPath là nơi ghi lại cấu hình khi admin đổi phiên bản agent đích (rỗng = không ghi).
+func startServer(cfg *ServerConfig, cfgPath string) (stop func(), err error) {
 	store, err := server.NewStore(cfg.DBPath)
 	if err != nil {
 		return nil, fmt.Errorf("mở file dữ liệu (%s): %w", cfg.DBPath, err)
 	}
 	srv := server.New(store, cfg.AgentToken, cfg.AdminUser, cfg.AdminPass, cfg.onlineWindow(), cfg.sessionTTL(), cfg.BwThreshold)
 	srv.SetDownloadDir(cfg.DownloadDir)
+	srv.SetTargetAgentVersion(cfg.TargetAgentVersion)
+	// Khi admin đổi phiên bản đích qua dashboard: cập nhật cfg trong bộ nhớ và ghi ra file
+	// để giữ nguyên sau khi khởi động lại dịch vụ.
+	srv.OnTargetVersionChange(func(v string) error {
+		cfg.TargetAgentVersion = v
+		if cfgPath == "" {
+			return nil
+		}
+		return saveServerConfig(cfgPath, cfg)
+	})
 	httpSrv := &http.Server{Addr: cfg.Addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
 
 	dctx, dcancel := context.WithCancel(context.Background())
@@ -74,12 +85,13 @@ func httpPort(addr string) (int, error) {
 
 // serverProgram là thân chạy dưới trình quản lý dịch vụ (systemd/launchd/Windows).
 type serverProgram struct {
-	cfg  *ServerConfig
-	stop func()
+	cfg     *ServerConfig
+	cfgPath string
+	stop    func()
 }
 
 func (p *serverProgram) Start(s service.Service) error {
-	stop, err := startServer(p.cfg)
+	stop, err := startServer(p.cfg, p.cfgPath)
 	if err != nil {
 		return err
 	}
@@ -96,7 +108,7 @@ func (p *serverProgram) Stop(s service.Service) error {
 
 // newServerService tạo đối tượng dịch vụ, đăng ký chạy "<exe> run -config ...".
 func newServerService(cfg *ServerConfig, cfgPath string) (service.Service, error) {
-	prg := &serverProgram{cfg: cfg}
+	prg := &serverProgram{cfg: cfg, cfgPath: cfgPath}
 	sc := &service.Config{
 		Name:        serverServiceName,
 		DisplayName: "IP Mang Server",
