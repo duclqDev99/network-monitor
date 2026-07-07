@@ -12,7 +12,9 @@ import (
 	"check-ip-mang/internal/model"
 )
 
-const agentVersion = "0.1.0"
+// agentVersion là phiên bản agent, gắn theo tag release lúc build qua ldflags
+// (-X main.agentVersion=0.4.0). Mặc định "dev" khi build tay để dễ phân biệt.
+var agentVersion = "dev"
 
 // collect thu thập thông tin mạng hiện tại của máy. Nếu mon != nil thì kèm theo
 // chỉ số băng thông/độ trễ đo được trong chu kỳ vừa qua.

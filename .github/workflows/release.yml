@@ -22,7 +22,7 @@ jobs:
           go-version: '1.23'
 
       - name: Build tất cả nền tảng
-        run: make release
+        run: make release VERSION=${GITHUB_REF_NAME#v}
 
       - name: Tạo Release + đính kèm binary
         env:

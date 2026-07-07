@@ -2,6 +2,10 @@ BINDIR := bin
 # CGO tắt -> binary tĩnh, không cần thư viện hệ thống, cross-compile dễ
 export CGO_ENABLED := 0
 
+# Phiên bản agent gắn vào binary lúc build (CI truyền VERSION=<tag>).
+VERSION ?= dev
+AGENT_LDFLAGS := -ldflags "-X main.agentVersion=$(VERSION)"
+
 # Các nền tảng đích: Windows, Ubuntu(Linux), macOS Intel(amd64) + Apple Silicon(arm64)
 PLATFORMS := windows/amd64 windows/arm64 linux/amd64 linux/arm64 darwin/amd64 darwin/arm64
 
@@ -13,7 +17,7 @@ server:
 	go build -o $(BINDIR)/server ./cmd/server
 
 agent:
-	go build -o $(BINDIR)/agent ./cmd/agent
+	go build $(AGENT_LDFLAGS) -o $(BINDIR)/agent ./cmd/agent
 
 run-server: server
 	$(BINDIR)/server
@@ -23,8 +27,8 @@ release:
 	@mkdir -p $(BINDIR)/release
 	@for p in $(PLATFORMS); do \
 		os=$${p%/*}; arch=$${p#*/}; ext=""; [ "$$os" = "windows" ] && ext=".exe"; \
-		echo "→ $$os/$$arch"; \
-		GOOS=$$os GOARCH=$$arch go build -o $(BINDIR)/release/agent-$$os-$$arch$$ext ./cmd/agent || exit 1; \
+		echo "→ $$os/$$arch (agent v$(VERSION))"; \
+		GOOS=$$os GOARCH=$$arch go build $(AGENT_LDFLAGS) -o $(BINDIR)/release/agent-$$os-$$arch$$ext ./cmd/agent || exit 1; \
 		GOOS=$$os GOARCH=$$arch go build -o $(BINDIR)/release/server-$$os-$$arch$$ext ./cmd/server || exit 1; \
 	done
 	@echo "Xong. Xem: $(BINDIR)/release/"
