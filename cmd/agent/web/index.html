@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agent — Thông tin nhân viên</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1a1d21; --muted: #6b7280;
+    --border: #e5e7eb; --accent: #2563eb; --ok: #16a34a; --err: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --card: #171a20; --text: #e6e8eb; --muted: #9aa1ab;
+      --border: #262a31; --accent: #3b82f6; --ok: #22c55e; --err: #ef4444;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: flex-start; justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px; padding: 32px 16px;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    width: 100%; max-width: 460px; padding: 26px; box-shadow: 0 4px 24px rgba(0,0,0,.06);
+  }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 22px; font-size: 13px; }
+  label { display: block; font-size: 12.5px; font-weight: 600; margin: 14px 0 6px; }
+  input {
+    width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 9px;
+    background: var(--bg); color: var(--text); font-size: 14px;
+  }
+  input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+  .hint { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+  button {
+    margin-top: 20px; width: 100%; padding: 11px; border: none; border-radius: 9px;
+    background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  button:active { transform: translateY(1px); }
+  .saved { text-align: center; color: var(--ok); font-size: 13px; margin-top: 10px; height: 16px; }
+  .status { margin-top: 24px; border-top: 1px solid var(--border); padding-top: 18px; }
+  .status h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); margin: 0 0 12px; }
+  .row { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; font-size: 13px; }
+  .row .k { color: var(--muted); }
+  .row .v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; word-break: break-all; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; }
+  .badge.ok { color: var(--ok); }
+  .badge.err { color: var(--err); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+  .dot.ok { background: var(--ok); }
+  .dot.err { background: var(--err); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>👤 Thông tin nhân viên</h1>
+    <p class="sub">Nhập tên để quản trị viên nhận diện máy này. App sẽ chạy ngầm và tự gửi IP về server.</p>
+
+    <label for="name">Tên nhân viên</label>
+    <input id="name" placeholder="VD: Nguyễn Văn A" autocomplete="off" />
+
+    <label for="server">Địa chỉ server admin</label>
+    <input id="server" placeholder="http://192.168.1.10:8080" autocomplete="off" />
+    <div class="hint">Hỏi IT nếu chưa biết. Thường là IP máy chủ trong mạng nội bộ + cổng 8080.</div>
+
+    <label for="token">Token (nếu có)</label>
+    <input id="token" placeholder="Để trống nếu server không yêu cầu" autocomplete="off" />
+
+    <button id="save">Lưu &amp; gửi ngay</button>
+    <div class="saved" id="saved"></div>
+
+    <div class="status">
+      <h2>Trạng thái</h2>
+      <div class="row"><span class="k">Kết nối server</span><span class="v" id="s-conn">—</span></div>
+      <div class="row"><span class="k">Máy (hostname)</span><span class="v" id="s-host">—</span></div>
+      <div class="row"><span class="k">Hệ điều hành</span><span class="v" id="s-os">—</span></div>
+      <div class="row"><span class="k">IP nội bộ (LAN)</span><span class="v" id="s-lan">—</span></div>
+      <div class="row"><span class="k">IP công cộng (WAN)</span><span class="v" id="s-wan">—</span></div>
+      <div class="row"><span class="k">MAC</span><span class="v" id="s-mac">—</span></div>
+      <div class="row"><span class="k">Gửi lần cuối</span><span class="v" id="s-last">—</span></div>
+    </div>
+  </div>
+
+<script>
+let dirtyName = false, dirtyServer = false, dirtyToken = false;
+document.getElementById("name").addEventListener("input", () => dirtyName = true);
+document.getElementById("server").addEventListener("input", () => dirtyServer = true);
+document.getElementById("token").addEventListener("input", () => dirtyToken = true);
+
+function relTime(ts) {
+  if (!ts) return "chưa gửi";
+  const d = (Date.now() - new Date(ts).getTime()) / 1000;
+  if (d < 60) return Math.max(0, Math.floor(d)) + " giây trước";
+  if (d < 3600) return Math.floor(d / 60) + " phút trước";
+  return Math.floor(d / 3600) + " giờ trước";
+}
+
+async function refresh() {
+  try {
+    const s = await (await fetch("/api/status")).json();
+    // Chỉ điền ô nhập nếu người dùng chưa gõ (tránh ghi đè khi đang nhập)
+    if (!dirtyName) document.getElementById("name").value = s.name || "";
+    if (!dirtyServer) document.getElementById("server").value = s.server_url || "";
+
+    const conn = document.getElementById("s-conn");
+    if (!s.server_url) {
+      conn.innerHTML = '<span class="badge err"><span class="dot err"></span>chưa cấu hình</span>';
+    } else if (s.last_ok) {
+      conn.innerHTML = '<span class="badge ok"><span class="dot ok"></span>đã kết nối</span>';
+    } else {
+      conn.innerHTML = '<span class="badge err"><span class="dot err"></span>' + (s.last_error || "lỗi") + '</span>';
+    }
+    document.getElementById("s-host").textContent = s.hostname || "—";
+    document.getElementById("s-os").textContent = (s.os ? s.os + "/" + s.arch : "—");
+    document.getElementById("s-lan").textContent = (s.lan_ips || []).join(", ") || "—";
+    document.getElementById("s-wan").textContent = s.wan_ip || "—";
+    document.getElementById("s-mac").textContent = s.mac || "—";
+    document.getElementById("s-last").textContent = relTime(s.last_report);
+  } catch (e) { /* bỏ qua lỗi tạm thời */ }
+}
+
+document.getElementById("save").addEventListener("click", async () => {
+  const body = {
+    name: document.getElementById("name").value,
+    server_url: document.getElementById("server").value,
+    token: document.getElementById("token").value,
+  };
+  await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  dirtyName = dirtyServer = dirtyToken = false;
+  const el = document.getElementById("saved");
+  el.textContent = "✓ Đã lưu, đang gửi về server…";
+  setTimeout(() => el.textContent = "", 2500);
+  setTimeout(refresh, 600);
+});
+
+refresh();
+setInterval(refresh, 3000);
+</script>
+</body>
+</html>

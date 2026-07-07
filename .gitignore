@@ -1,0 +1,15 @@
+# Binary build output
+/bin/
+
+# Dữ liệu chạy thật (tên nhân viên + IP nội bộ) — KHÔNG đưa lên repo
+data.json
+*.db
+
+# Log
+*.log
+
+# macOS
+.DS_Store
+
+# Công cụ / IDE cục bộ
+.claude/

@@ -1,0 +1,93 @@
+package main
+
+import (
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"runtime"
+	"strings"
+	"time"
+
+	"check-ip-mang/internal/model"
+)
+
+const agentVersion = "0.1.0"
+
+// collect thu thập thông tin mạng hiện tại của máy.
+func collect(cfg *Config) model.Report {
+	host, _ := os.Hostname()
+	lan, mac := localNet()
+	return model.Report{
+		MachineID:    cfg.MachineID,
+		Name:         cfg.Name,
+		Hostname:     host,
+		OS:           runtime.GOOS,
+		Arch:         runtime.GOARCH,
+		LANIPs:       lan,
+		WANIP:        publicIP(),
+		MAC:          mac,
+		AgentVersion: agentVersion,
+	}
+}
+
+// localNet trả về danh sách IPv4 nội bộ và địa chỉ MAC của card mạng chính.
+func localNet() (ips []string, mac string) {
+	ifaces, err := net.Interfaces()
+	if err != nil {
+		return nil, ""
+	}
+	for _, iface := range ifaces {
+		// bỏ qua card đang tắt hoặc loopback
+		if iface.Flags&net.FlagUp == 0 || iface.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, err := iface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, a := range addrs {
+			var ip net.IP
+			switch v := a.(type) {
+			case *net.IPNet:
+				ip = v.IP
+			case *net.IPAddr:
+				ip = v.IP
+			}
+			if ip == nil || ip.IsLoopback() || ip.IsLinkLocalUnicast() {
+				continue
+			}
+			ip4 := ip.To4()
+			if ip4 == nil {
+				continue // tạm bỏ IPv6
+			}
+			ips = append(ips, ip4.String())
+			// lấy MAC của card đầu tiên có IPv4 hợp lệ
+			if mac == "" && len(iface.HardwareAddr) > 0 {
+				mac = iface.HardwareAddr.String()
+			}
+		}
+	}
+	return ips, mac
+}
+
+// publicIP truy vấn IP công cộng (WAN). Trả về rỗng nếu máy không có internet.
+func publicIP() string {
+	client := &http.Client{Timeout: 5 * time.Second}
+	for _, url := range []string{"https://api.ipify.org", "https://ifconfig.me/ip", "https://icanhazip.com"} {
+		resp, err := client.Get(url)
+		if err != nil {
+			continue
+		}
+		b, err := io.ReadAll(io.LimitReader(resp.Body, 64))
+		resp.Body.Close()
+		if err != nil {
+			continue
+		}
+		ip := strings.TrimSpace(string(b))
+		if net.ParseIP(ip) != nil {
+			return ip
+		}
+	}
+	return ""
+}

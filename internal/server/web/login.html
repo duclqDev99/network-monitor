@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Đăng nhập — Quản lý IP mạng</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1a1d21; --muted: #6b7280;
+    --border: #e5e7eb; --accent: #2563eb; --err: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --card: #171a20; --text: #e6e8eb; --muted: #9aa1ab;
+      --border: #262a31; --accent: #3b82f6; --err: #ef4444;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px; padding: 16px;
+  }
+  .card {
+    background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+    width: 100%; max-width: 380px; padding: 30px; box-shadow: 0 8px 40px rgba(0,0,0,.08);
+  }
+  h1 { font-size: 19px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 22px; font-size: 13px; }
+  label { display: block; font-size: 12.5px; font-weight: 600; margin: 14px 0 6px; }
+  input {
+    width: 100%; padding: 11px 12px; border: 1px solid var(--border); border-radius: 9px;
+    background: var(--bg); color: var(--text); font-size: 14px;
+  }
+  input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
+  button {
+    margin-top: 22px; width: 100%; padding: 12px; border: none; border-radius: 9px;
+    background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  button:active { transform: translateY(1px); }
+  .err { display: none; margin-top: 14px; padding: 9px 12px; border-radius: 8px; font-size: 13px;
+    background: color-mix(in srgb, var(--err) 12%, transparent); color: var(--err); }
+  .err.show { display: block; }
+</style>
+</head>
+<body>
+  <form class="card" method="post" action="/login">
+    <h1>🌐 Quản lý IP mạng</h1>
+    <p class="sub">Đăng nhập để xem danh sách máy.</p>
+
+    <label for="u">Tài khoản</label>
+    <input id="u" name="username" autocomplete="username" autofocus />
+
+    <label for="p">Mật khẩu</label>
+    <input id="p" name="password" type="password" autocomplete="current-password" />
+
+    <button type="submit">Đăng nhập</button>
+    <div class="err" id="err">Sai tài khoản hoặc mật khẩu.</div>
+  </form>
+<script>
+  if (new URLSearchParams(location.search).get("error")) {
+    document.getElementById("err").classList.add("show");
+  }
+</script>
+</body>
+</html>

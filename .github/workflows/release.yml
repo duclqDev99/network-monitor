@@ -1,0 +1,35 @@
+name: release
+
+# Khi đẩy 1 tag dạng v* (vd v0.1.0), tự build binary cho mọi nền tảng
+# rồi đính kèm vào GitHub Release. Sau này muốn cập nhật agent: chỉ cần
+#   git tag v0.1.1 && git push origin v0.1.1
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+
+      - name: Build tất cả nền tảng
+        run: make release
+
+      - name: Tạo Release + đính kèm binary
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" bin/release/* \
+            --title "$TAG" \
+            --notes "Agent & server cho Windows/Linux/macOS. Cài agent: xem README (net-install)." \
+          || gh release upload "$TAG" bin/release/* --clobber

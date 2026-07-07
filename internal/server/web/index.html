@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Quản lý IP mạng — Admin</title>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --text: #1a1d21; --muted: #6b7280;
+    --border: #e5e7eb; --accent: #2563eb; --on: #16a34a; --off: #9ca3af;
+    --row-hover: #f9fafb; --danger: #dc2626;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f1115; --card: #171a20; --text: #e6e8eb; --muted: #9aa1ab;
+      --border: #262a31; --accent: #3b82f6; --on: #22c55e; --off: #6b7280;
+      --row-hover: #1c2027; --danger: #ef4444;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg); color: var(--text); font-size: 14px;
+  }
+  header {
+    display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+    padding: 16px 24px; border-bottom: 1px solid var(--border); background: var(--card);
+    position: sticky; top: 0; z-index: 10;
+  }
+  h1 { font-size: 17px; margin: 0; font-weight: 650; }
+  .stats { display: flex; gap: 14px; color: var(--muted); font-size: 13px; }
+  .stats b { color: var(--text); }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: baseline; }
+  .dot.on { background: var(--on); box-shadow: 0 0 0 3px color-mix(in srgb, var(--on) 22%, transparent); }
+  .dot.off { background: var(--off); }
+  .spacer { flex: 1; }
+  input[type=search] {
+    padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px;
+    background: var(--bg); color: var(--text); min-width: 220px; font-size: 13px;
+  }
+  input[type=search]:focus { outline: none; border-color: var(--accent); }
+  .wrap { padding: 20px 24px; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; background: var(--card); border-radius: 12px; overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+  th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th { font-size: 12px; text-transform: uppercase; letter-spacing: .03em; color: var(--muted); font-weight: 600; cursor: pointer; user-select: none; }
+  th.sorted::after { content: attr(data-arrow); margin-left: 5px; color: var(--accent); }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: var(--row-hover); }
+  .name { font-weight: 600; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; }
+  .muted { color: var(--muted); }
+  .pill { display: inline-block; padding: 2px 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); font-size: 11.5px; margin: 1px 2px 1px 0; }
+  .del { background: none; border: 1px solid var(--border); color: var(--danger); border-radius: 7px; padding: 4px 9px; cursor: pointer; font-size: 12px; }
+  .del:hover { background: color-mix(in srgb, var(--danger) 12%, transparent); }
+  .empty { text-align: center; color: var(--muted); padding: 48px 0; }
+  .foot { padding: 8px 24px 28px; color: var(--muted); font-size: 12px; }
+  .live { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .live .dot { width: 7px; height: 7px; background: var(--on); animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+  #logout-form { margin: 0; }
+  .logout { background: none; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; padding: 7px 12px; cursor: pointer; font-size: 12.5px; }
+  .logout:hover { color: var(--text); border-color: var(--muted); }
+</style>
+</head>
+<body>
+  <header>
+    <h1>🌐 Quản lý IP mạng</h1>
+    <div class="stats">
+      <span><span class="dot on"></span>Online: <b id="c-online">0</b></span>
+      <span><span class="dot off"></span>Offline: <b id="c-offline">0</b></span>
+      <span>Tổng: <b id="c-total">0</b></span>
+    </div>
+    <div class="spacer"></div>
+    <input id="q" type="search" placeholder="Tìm tên, IP, hostname…" />
+    <span class="live"><span class="dot"></span>Tự cập nhật</span>
+    <form method="post" action="/logout" id="logout-form" hidden>
+      <button type="submit" class="logout">Đăng xuất</button>
+    </form>
+  </header>
+
+  <div class="wrap">
+    <table>
+      <thead>
+        <tr>
+          <th data-k="online">Trạng thái</th>
+          <th data-k="name">Tên nhân viên</th>
+          <th data-k="hostname">Máy</th>
+          <th data-k="os">HĐH</th>
+          <th data-k="lan">IP nội bộ (LAN)</th>
+          <th data-k="wan">IP công cộng (WAN)</th>
+          <th data-k="mac">MAC</th>
+          <th data-k="last">Thấy lần cuối</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <div id="empty" class="empty" hidden>Chưa có máy nào gửi dữ liệu. Hãy cài agent lên máy nhân viên.</div>
+  </div>
+  <div class="foot">Dữ liệu làm mới mỗi 5 giây · một máy được coi là <b>online</b> nếu gửi tin trong 2 phút gần nhất.</div>
+
+<script>
+let data = [];
+let sortKey = "online", sortDir = -1;
+
+function rel(ts) {
+  const d = (Date.now() - new Date(ts).getTime()) / 1000;
+  if (d < 60) return Math.max(0, Math.floor(d)) + " giây trước";
+  if (d < 3600) return Math.floor(d / 60) + " phút trước";
+  if (d < 86400) return Math.floor(d / 3600) + " giờ trước";
+  return Math.floor(d / 86400) + " ngày trước";
+}
+function esc(s) { return (s ?? "").toString().replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+
+function sortVal(m, k) {
+  switch (k) {
+    case "online": return m.online ? 1 : 0;
+    case "name": return (m.name || "").toLowerCase();
+    case "hostname": return (m.hostname || "").toLowerCase();
+    case "os": return (m.os || "") + (m.arch || "");
+    case "lan": return (m.lan_ips || [])[0] || "";
+    case "wan": return m.wan_ip || "";
+    case "mac": return m.mac || "";
+    case "last": return new Date(m.last_seen).getTime();
+  }
+  return "";
+}
+
+function render() {
+  const q = document.getElementById("q").value.trim().toLowerCase();
+  let rows = data.filter(m => {
+    if (!q) return true;
+    const hay = [m.name, m.hostname, m.wan_ip, m.mac, (m.lan_ips||[]).join(" ")].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+  rows.sort((a, b) => {
+    const va = sortVal(a, sortKey), vb = sortVal(b, sortKey);
+    if (va < vb) return -sortDir; if (va > vb) return sortDir; return 0;
+  });
+
+  const online = data.filter(m => m.online).length;
+  document.getElementById("c-online").textContent = online;
+  document.getElementById("c-offline").textContent = data.length - online;
+  document.getElementById("c-total").textContent = data.length;
+
+  const tb = document.getElementById("rows");
+  tb.innerHTML = rows.map(m => `
+    <tr>
+      <td><span class="dot ${m.online ? 'on' : 'off'}"></span>${m.online ? 'Online' : 'Offline'}</td>
+      <td class="name">${esc(m.name) || '<span class="muted">(chưa đặt tên)</span>'}</td>
+      <td>${esc(m.hostname)}</td>
+      <td class="muted">${esc(m.os)}/${esc(m.arch)}</td>
+      <td class="mono">${(m.lan_ips||[]).map(ip => `<span class="pill">${esc(ip)}</span>`).join('') || '<span class="muted">—</span>'}</td>
+      <td class="mono">${esc(m.wan_ip) || '<span class="muted">—</span>'}</td>
+      <td class="mono muted">${esc(m.mac) || '—'}</td>
+      <td class="muted" title="${esc(m.last_seen)}">${rel(m.last_seen)}</td>
+      <td><button class="del" data-id="${esc(m.machine_id)}" title="Xoá máy này">Xoá</button></td>
+    </tr>`).join("");
+
+  document.getElementById("empty").hidden = data.length !== 0;
+  document.querySelectorAll("th[data-k]").forEach(th => {
+    const on = th.dataset.k === sortKey;
+    th.classList.toggle("sorted", on);
+    if (on) th.dataset.arrow = sortDir === 1 ? "▲" : "▼";
+  });
+}
+
+async function load() {
+  try {
+    const r = await fetch("/api/v1/machines");
+    if (r.status === 401) { location.href = "/login"; return; } // hết phiên
+    data = await r.json() || [];
+    render();
+  } catch (e) { /* giữ dữ liệu cũ nếu lỗi mạng tạm thời */ }
+}
+
+async function checkSession() {
+  try {
+    const s = await (await fetch("/api/v1/session")).json();
+    document.getElementById("logout-form").hidden = !s.auth_enabled;
+  } catch (e) { /* bỏ qua */ }
+}
+
+document.getElementById("q").addEventListener("input", render);
+document.querySelectorAll("th[data-k]").forEach(th => th.addEventListener("click", () => {
+  const k = th.dataset.k;
+  if (sortKey === k) sortDir = -sortDir; else { sortKey = k; sortDir = 1; }
+  render();
+}));
+document.getElementById("rows").addEventListener("click", async e => {
+  const btn = e.target.closest(".del");
+  if (!btn) return;
+  if (!confirm("Xoá máy này khỏi danh sách? (Nếu agent còn chạy, nó sẽ xuất hiện lại ở lần gửi kế tiếp.)")) return;
+  await fetch("/api/v1/machines/" + encodeURIComponent(btn.dataset.id), { method: "DELETE" });
+  load();
+});
+
+checkSession();
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>
