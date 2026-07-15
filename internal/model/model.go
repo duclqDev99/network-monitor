@@ -29,6 +29,15 @@ type Report struct {
 	// Khi ai đó bão hoà uplink, độ trễ này tăng vọt ở tất cả các máy (bufferbloat).
 	WANLatencyMs float64 `json:"wan_latency_ms"` // Độ trễ ra internet (ms), 0 nếu không đo được
 	WANLoss      float64 `json:"wan_loss"`       // Tỉ lệ mất kết nối khi đo (0..1)
+
+	// Tài nguyên hệ thống của máy — để biết máy nhân viên có đang quá tải không
+	// (CPU cao kéo dài, RAM/ổ đĩa gần đầy). Rỗng/0 nếu agent cũ chưa gửi.
+	CPUPercent  float64 `json:"cpu_percent"`   // % CPU dùng trong chu kỳ vừa qua
+	MemUsedMB   float64 `json:"mem_used_mb"`   // RAM đã dùng (MB)
+	MemTotalMB  float64 `json:"mem_total_mb"`  // RAM tổng (MB)
+	DiskUsedGB  float64 `json:"disk_used_gb"`  // Ổ đĩa hệ thống đã dùng (GB)
+	DiskTotalGB float64 `json:"disk_total_gb"` // Ổ đĩa hệ thống tổng (GB)
+	UptimeSec   uint64  `json:"uptime_sec"`    // Thời gian máy đã bật (giây)
 }
 
 // Machine là bản ghi lưu trên server: Report + dấu thời gian phía server.

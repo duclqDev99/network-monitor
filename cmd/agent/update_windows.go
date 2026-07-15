@@ -5,26 +5,19 @@ package main
 import (
 	"log"
 	"os"
-	"os/exec"
-	"syscall"
 )
 
-// Cờ tạo tiến trình Windows để chạy trình trợ giúp khởi động lại một cách tách rời,
-// không bị dừng theo khi dịch vụ (tiến trình cha) dừng.
-const (
-	detachedProcess     = 0x00000008 // DETACHED_PROCESS
-	createNewProcessGrp = 0x00000200 // CREATE_NEW_PROCESS_GROUP
-)
-
-// applyUpdate (Windows): không thể ghi đè .exe đang chạy, cũng không dựa được vào
-// SCM tự khởi động lại khi thoát thường. Cách làm:
-//  1. đổi tên exe đang chạy sang .old (Windows cho phép đổi tên file ảnh đang chạy),
-//  2. đặt binary mới vào đúng đường dẫn exe,
-//  3. chạy một tiến trình TÁCH RỜI "<exe> restart" để SCM dừng tiến trình cũ và
-//     khởi động lại bằng binary mới.
+// applyUpdate (Windows): không thể ghi đè .exe đang chạy nên đổi tên bản đang chạy
+// sang .old (Windows cho phép đổi tên file ảnh đang chạy), đặt binary mới vào đúng
+// đường dẫn exe, rồi THOÁT với mã khác 0 để Windows SCM coi là lỗi và áp recovery
+// (restart) — dịch vụ được dựng lại bằng binary mới. Cách này giống hệt Unix
+// (thay binary rồi thoát, để trình quản lý dịch vụ khởi động lại).
 //
-// Tiến trình hiện tại vẫn chạy tới khi trình trợ giúp dừng nó — cờ a.updating đã
-// chặn kích hoạt cập nhật lần nữa trong lúc chờ.
+// ĐIỀU KIỆN TIÊN QUYẾT: dịch vụ phải được cài với recovery "restart-on-failure"
+// (xem Option trong newService). Không dùng service.Control("restart") vì đó là lệnh
+// dừng "êm" (graceful) — SCM sẽ KHÔNG kích hoạt recovery, nên nếu tiến trình trợ giúp
+// chết giữa chừng thì dịch vụ nằm im ở Stopped. Thoát bất thường (exit != 0) mới đảm
+// bảo SCM tự bật lại.
 func applyUpdate(exe, newPath string) error {
 	old := exe + ".old"
 	_ = os.Remove(old) // dọn bản .old còn sót từ lần cập nhật trước (nếu có)
@@ -37,11 +30,7 @@ func applyUpdate(exe, newPath string) error {
 		return err
 	}
 
-	log.Printf("✓ đã thay binary — khởi động lại dịch vụ để chạy bản mới")
-	cmd := exec.Command(exe, "restart")
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: detachedProcess | createNewProcessGrp}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	return nil
+	log.Printf("✓ đã thay binary — thoát (exit 1) để Windows SCM khởi động lại bản mới")
+	os.Exit(1) // mã khác 0 -> SCM coi là lỗi -> recovery restart bằng binary mới
+	return nil // không bao giờ chạy tới đây
 }

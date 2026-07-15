@@ -10,6 +10,10 @@ import (
 	"time"
 
 	"check-ip-mang/internal/model"
+
+	"github.com/shirou/gopsutil/v3/disk"
+	"github.com/shirou/gopsutil/v3/host"
+	"github.com/shirou/gopsutil/v3/mem"
 )
 
 // agentVersion là phiên bản agent, gắn theo tag release lúc build qua ldflags
@@ -32,10 +36,41 @@ func collect(cfg *Config, mon *netMonitor) model.Report {
 		MAC:          mac,
 		AgentVersion: agentVersion,
 	}
+	rep.MemUsedMB, rep.MemTotalMB, rep.DiskUsedGB, rep.DiskTotalGB, rep.UptimeSec = sysStats()
 	if mon != nil {
 		rep.RxMbps, rep.TxMbps, rep.RxPeakMbps, rep.TxPeakMbps, rep.WANLatencyMs, rep.WANLoss = mon.snapshot()
+		rep.CPUPercent = mon.cpuUsage()
 	}
 	return rep
+}
+
+// sysStats đọc tài nguyên hệ thống tức thời: RAM đang dùng, dung lượng ổ đĩa hệ
+// thống và thời gian máy đã bật. Các lệnh này đọc cục bộ (syscall/procfs), rất nhẹ
+// và KHÔNG ra mạng — an toàn để gọi mỗi chu kỳ báo cáo.
+func sysStats() (memUsedMB, memTotalMB, diskUsedGB, diskTotalGB float64, uptime uint64) {
+	if vm, err := mem.VirtualMemory(); err == nil {
+		memUsedMB = float64(vm.Used) / (1 << 20)
+		memTotalMB = float64(vm.Total) / (1 << 20)
+	}
+	if du, err := disk.Usage(rootPath()); err == nil {
+		diskUsedGB = float64(du.Used) / (1 << 30)
+		diskTotalGB = float64(du.Total) / (1 << 30)
+	}
+	if up, err := host.Uptime(); err == nil {
+		uptime = up
+	}
+	return
+}
+
+// rootPath trả về ổ đĩa hệ thống để đo dung lượng, theo từng hệ điều hành.
+func rootPath() string {
+	if runtime.GOOS == "windows" {
+		if d := os.Getenv("SystemDrive"); d != "" {
+			return d + `\`
+		}
+		return `C:\`
+	}
+	return "/"
 }
 
 // localNet trả về danh sách IPv4 nội bộ và địa chỉ MAC của card mạng chính.

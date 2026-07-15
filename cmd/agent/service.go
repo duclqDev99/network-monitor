@@ -47,6 +47,18 @@ func newService(a *Agent, cfgPath, uiAddr string) (service.Service, error) {
 		DisplayName: "IP Mang Agent",
 		Description: "Thu thập và gửi IP mạng của máy này về server quản lý nội bộ.",
 		Arguments:   []string{"run", "-config", cfgPath, "-ui", uiAddr},
+
+		// Cấu hình tự khởi động lại khi tiến trình chết. Trên macOS/Linux kardianos
+		// đã bật sẵn (launchd KeepAlive=true, systemd Restart=always) nên agent tự
+		// hồi phục sau mọi lần thoát/crash và luôn online. Windows SCM thì KHÔNG tự
+		// bật lại trừ khi có cấu hình recovery này — thiếu nó, agent Windows offline
+		// vĩnh viễn sau lần thoát đầu tiên (kể cả lúc tự cập nhật). Các key này chỉ
+		// có ý nghĩa trên Windows; macOS/Linux bỏ qua.
+		Option: service.KeyValue{
+			"OnFailure":              "restart", // SCM dựng lại dịch vụ khi tiến trình lỗi
+			"OnFailureDelayDuration": "5s",      // chờ 5s rồi mới bật lại
+			"OnFailureResetPeriod":   10,        // reset bộ đếm lỗi sau 10s chạy ổn định
+		},
 	}
 	return service.New(prg, cfg)
 }

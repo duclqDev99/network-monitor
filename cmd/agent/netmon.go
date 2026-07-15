@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/shirou/gopsutil/v3/cpu"
 	gnet "github.com/shirou/gopsutil/v3/net"
 )
 
@@ -39,6 +40,9 @@ type netMonitor struct {
 	// kết quả đo WAN gần nhất
 	wanMs   float64
 	wanLoss float64
+
+	// % CPU của lần lấy mẫu gần nhất (gauge, không cộng dồn theo cửa sổ)
+	cpuPct float64
 }
 
 func newNetMonitor() *netMonitor { return &netMonitor{} }
@@ -46,6 +50,7 @@ func newNetMonitor() *netMonitor { return &netMonitor{} }
 // run chạy vòng lặp lấy mẫu tới khi ctx bị huỷ. Gọi trong goroutine riêng.
 func (m *netMonitor) run(ctx context.Context) {
 	m.sampleThroughput() // mẫu đầu chỉ đặt mốc, chưa tính được tốc độ
+	m.sampleSystem()     // mẫu CPU đầu đặt mốc (giá trị kể từ khi máy bật)
 	m.probeWAN()
 
 	tp := time.NewTicker(sampleInterval)
@@ -59,10 +64,30 @@ func (m *netMonitor) run(ctx context.Context) {
 			return
 		case <-tp.C:
 			m.sampleThroughput()
+			m.sampleSystem()
 		case <-wp.C:
 			m.probeWAN()
 		}
 	}
+}
+
+// sampleSystem đọc % CPU dùng kể từ lần gọi trước (không chặn). Vì cpu.Percent(0,…)
+// tính delta so với lần trước, mẫu đầu tiên chỉ đặt mốc.
+func (m *netMonitor) sampleSystem() {
+	pcts, err := cpu.Percent(0, false)
+	if err != nil || len(pcts) == 0 {
+		return
+	}
+	m.mu.Lock()
+	m.cpuPct = pcts[0]
+	m.mu.Unlock()
+}
+
+// cpuUsage trả về % CPU của lần lấy mẫu gần nhất.
+func (m *netMonitor) cpuUsage() float64 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.cpuPct
 }
 
 // sampleThroughput đọc byte counter hiện tại và tính tốc độ so với mẫu trước.

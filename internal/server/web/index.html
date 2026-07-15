@@ -120,6 +120,9 @@
           <th data-k="rx">Tải xuống</th>
           <th data-k="tx">Tải lên</th>
           <th data-k="wanms">Độ trễ WAN</th>
+          <th data-k="cpu">CPU</th>
+          <th data-k="mem">RAM</th>
+          <th data-k="disk">Đĩa</th>
           <th data-k="lan">IP nội bộ (LAN)</th>
           <th data-k="wan">IP công cộng (WAN)</th>
           <th data-k="mac">MAC</th>
@@ -156,6 +159,18 @@ function versionNewer(a, b) {
 function usage(m) { return (m.rx_mbps || 0) + (m.tx_mbps || 0); }
 // mbps: định dạng gọn, ẩn số 0 thành dấu gạch cho dễ đọc.
 function mbps(v) { v = v || 0; return v < 0.05 ? "0" : v.toFixed(v < 10 ? 1 : 0); }
+// ratio: tỉ lệ đã dùng (0..1) của used/total, an toàn khi total = 0.
+function ratio(used, total) { return total > 0 ? (used || 0) / total : 0; }
+// gbFromMB: đổi MB sang GB, 1 chữ số thập phân.
+function gbFromMB(mb) { return ((mb || 0) / 1024).toFixed(1); }
+// HIGH_USE: ngưỡng (%) tô cảnh báo cho CPU/RAM/đĩa gần đầy.
+const HIGH_USE = 90;
+// resCell: ô hiển thị % tài nguyên; tô vàng khi ≥ ngưỡng, gạch "—" khi offline/thiếu dữ liệu.
+function resCell(online, pct, hasData, title) {
+  if (!online || !hasData) return '<td class="bw muted"><span class="muted">—</span></td>';
+  const cls = pct >= HIGH_USE ? "bw warnms" : "bw";
+  return `<td class="${cls}" title="${esc(title)}">${Math.round(pct)}%</td>`;
+}
 
 function rel(ts) {
   const d = (Date.now() - new Date(ts).getTime()) / 1000;
@@ -176,6 +191,9 @@ function sortVal(m, k) {
     case "rx": return m.rx_mbps || 0;
     case "tx": return m.tx_mbps || 0;
     case "wanms": return m.wan_latency_ms || 0;
+    case "cpu": return m.cpu_percent || 0;
+    case "mem": return ratio(m.mem_used_mb, m.mem_total_mb);
+    case "disk": return ratio(m.disk_used_gb, m.disk_total_gb);
     case "lan": return (m.lan_ips || [])[0] || "";
     case "wan": return m.wan_ip || "";
     case "mac": return m.mac || "";
@@ -215,6 +233,11 @@ function render() {
     const msTxt = (m.online && m.wan_latency_ms) ? Math.round(m.wan_latency_ms) + " ms" : '<span class="muted">—</span>';
     const outdated = targetVersion && m.agent_version && versionNewer(targetVersion, m.agent_version);
     const verTxt = esc(m.agent_version) || '<span class="muted">—</span>';
+    const cpuPct = m.cpu_percent || 0;
+    const memPct = ratio(m.mem_used_mb, m.mem_total_mb) * 100;
+    const diskPct = ratio(m.disk_used_gb, m.disk_total_gb) * 100;
+    const memTitle = m.mem_total_mb ? gbFromMB(m.mem_used_mb) + " / " + gbFromMB(m.mem_total_mb) + " GB" : "";
+    const diskTitle = m.disk_total_gb ? Math.round(m.disk_used_gb) + " / " + Math.round(m.disk_total_gb) + " GB" : "";
     return `
     <tr class="${hog ? 'hog' : ''}">
       <td><span class="dot ${m.online ? 'on' : 'off'}"></span>${m.online ? 'Online' : 'Offline'}</td>
@@ -225,6 +248,9 @@ function render() {
       <td class="bw" title="đỉnh ↓${mbps(m.rx_peak_mbps)} Mbps">${m.online ? mbps(m.rx_mbps) + unit : '<span class="muted">—</span>'}</td>
       <td class="bw" title="đỉnh ↑${mbps(m.tx_peak_mbps)} Mbps">${m.online ? mbps(m.tx_mbps) + unit : '<span class="muted">—</span>'}</td>
       <td class="bw ${slow ? 'warnms' : 'muted'}">${msTxt}</td>
+      ${resCell(m.online, cpuPct, m.cpu_percent !== undefined, "CPU " + Math.round(cpuPct) + "%")}
+      ${resCell(m.online, memPct, !!m.mem_total_mb, memTitle)}
+      ${resCell(m.online, diskPct, !!m.disk_total_gb, diskTitle)}
       <td class="mono">${(m.lan_ips||[]).map(ip => `<span class="pill">${esc(ip)}</span>`).join('') || '<span class="muted">—</span>'}</td>
       <td class="mono">${esc(m.wan_ip) || '<span class="muted">—</span>'}</td>
       <td class="mono muted">${esc(m.mac) || '—'}</td>
